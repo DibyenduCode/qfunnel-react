@@ -17,7 +17,11 @@ use App\Core\Logger;
 use App\Services\SubscriptionService;
 use App\Services\PlatformSettingService;
 
-\App\Core\Env::load(__DIR__ . '/.env');
+if (file_exists(__DIR__ . '/.env')) {
+    \App\Core\Env::load(__DIR__ . '/.env');
+} elseif (file_exists(__DIR__ . '/.env.production')) {
+    \App\Core\Env::load(__DIR__ . '/.env.production');
+}
 
 $isCli = (php_sapi_name() === 'cli' || defined('STDIN'));
 

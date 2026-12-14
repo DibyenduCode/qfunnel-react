@@ -3,6 +3,8 @@ import { useNavigate, Link } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
 import { UpgradeModal } from '../../components/UpgradeModal';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 import {
   LayoutTemplate,
   Search,
@@ -48,7 +50,8 @@ const DEFAULT_CATEGORIES = [
 ];
 
 export const TemplateLibraryPage: React.FC = () => {
-  const { isPlatformAdmin, features, limits, refreshLimits } = useAuthStore();
+  const { isPlatformAdmin, role, permissions, features, limits, refreshLimits } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
   const navigate = useNavigate();
 
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
@@ -86,8 +89,12 @@ export const TemplateLibraryPage: React.FC = () => {
   );
 
   useEffect(() => {
-    loadTemplates();
-  }, [selectedCategory, selectedMode, search]);
+    if (perms.can_view_templates) {
+      loadTemplates();
+    } else {
+      setLoading(false);
+    }
+  }, [selectedCategory, selectedMode, search, perms.can_view_templates]);
 
   const loadTemplates = async () => {
     try {
@@ -179,6 +186,16 @@ export const TemplateLibraryPage: React.FC = () => {
       setInstantiating(false);
     }
   };
+
+  if (!perms.can_view_templates) {
+    return (
+      <AccessRestrictedCard
+        title="Template Library Restricted"
+        description="Your current role is scoped to Leads & Submissions only and does not include workflow templates."
+        role={role}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -343,14 +360,16 @@ export const TemplateLibraryPage: React.FC = () => {
                   <span>Preview</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleOpenUseModal(tpl)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-[#1d5fd6] hover:bg-[#154cb3] transition shadow-xs"
-                >
-                  <span>Use Template</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                {perms.can_create_funnel && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenUseModal(tpl)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-[#1d5fd6] hover:bg-[#154cb3] transition shadow-xs"
+                  >
+                    <span>Use Template</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -424,17 +443,19 @@ export const TemplateLibraryPage: React.FC = () => {
                 Close
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewModalOpen(false);
-                  handleOpenUseModal(previewTemplate);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#1d5fd6] hover:bg-[#154cb3] transition shadow-xs"
-              >
-                <span>Use This Template</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              {perms.can_create_funnel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewModalOpen(false);
+                    handleOpenUseModal(previewTemplate);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#1d5fd6] hover:bg-[#154cb3] transition shadow-xs"
+                >
+                  <span>Use This Template</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         </div>

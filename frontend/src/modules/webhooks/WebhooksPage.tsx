@@ -5,9 +5,13 @@ import { UpgradeModal } from '../../components/UpgradeModal';
 import { ProFeatureTooltip } from '../../components/ProFeatureTooltip';
 import { showConfirm, showAlert } from '../../utils/swal';
 import { Webhook, Plus, Trash2, Loader2, Sparkles } from 'lucide-react';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 
 export const WebhooksPage: React.FC = () => {
-  const { features, isPlatformAdmin } = useAuthStore();
+  const { features, isPlatformAdmin, role, permissions } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const canManageWorkspace = perms.can_manage_workspace;
   const [endpoints, setEndpoints] = useState<any[]>([]);
   const [recentDeliveries, setRecentDeliveries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,8 +25,12 @@ export const WebhooksPage: React.FC = () => {
   const canUseWebhooks = Boolean(features?.webhooks || isPlatformAdmin);
 
   useEffect(() => {
-    loadWebhooks();
-  }, []);
+    if (canManageWorkspace) {
+      loadWebhooks();
+    } else {
+      setLoading(false);
+    }
+  }, [canManageWorkspace]);
 
   const loadWebhooks = async () => {
     try {
@@ -72,6 +80,16 @@ export const WebhooksPage: React.FC = () => {
       await showAlert('Delete Failed', err.message || 'Failed to delete webhook', 'error');
     }
   };
+
+  if (!canManageWorkspace) {
+    return (
+      <AccessRestrictedCard
+        title="Webhooks & Integrations Restricted"
+        description="Only workspace owners and admins can configure or manage webhook integrations."
+        role={role}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">

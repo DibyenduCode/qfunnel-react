@@ -43,6 +43,7 @@ interface BuilderToolbarProps {
   canRedo?: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
+  readOnly?: boolean;
 }
 
 export const BuilderToolbar: React.FC<BuilderToolbarProps> = ({
@@ -64,6 +65,7 @@ export const BuilderToolbar: React.FC<BuilderToolbarProps> = ({
   canRedo = false,
   onUndo,
   onRedo,
+  readOnly = false,
 }) => {
   const [copied, setCopied] = useState(false);
 
@@ -116,40 +118,42 @@ export const BuilderToolbar: React.FC<BuilderToolbarProps> = ({
         </div>
 
         {/* Mode Switcher Toggle */}
-        <div className="hidden lg:flex items-center bg-[#eef1f4] p-0.5 rounded-md text-xs shrink-0 ml-1 border border-[#e2e5e9]">
-          <button
-            type="button"
-            onClick={() => onModeChange('quiz')}
-            className={`px-2 py-0.5 rounded font-normal transition flex items-center gap-1 ${
-              funnelMode === 'quiz'
-                ? 'bg-[#1d5fd6] text-white font-medium shadow-xs'
-                : 'text-[#5d5f60] hover:text-[#131416]'
-            }`}
-            title="Standard branching question flow"
-          >
-            <HelpCircle className="w-3.5 h-3.5" />
-            <span>Quiz</span>
-          </button>
-          <ProFeatureTooltip feature="calculator_mode" position="bottom">
+        {!readOnly && (
+          <div className="hidden lg:flex items-center bg-[#eef1f4] p-0.5 rounded-md text-xs shrink-0 ml-1 border border-[#e2e5e9]">
             <button
               type="button"
-              onClick={() => onModeChange('calculator')}
-              className={`px-2 py-0.5 rounded font-normal transition flex items-center gap-1 cursor-pointer ${
-                funnelMode === 'calculator'
+              onClick={() => onModeChange('quiz')}
+              className={`px-2 py-0.5 rounded font-normal transition flex items-center gap-1 ${
+                funnelMode === 'quiz'
                   ? 'bg-[#1d5fd6] text-white font-medium shadow-xs'
                   : 'text-[#5d5f60] hover:text-[#131416]'
               }`}
-              title="Calculator math formula & quote generation"
+              title="Standard branching question flow"
             >
-              <Calculator className="w-3.5 h-3.5 text-amber-300" />
-              <span>Calculator</span>
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>Quiz</span>
             </button>
-          </ProFeatureTooltip>
-        </div>
+            <ProFeatureTooltip feature="calculator_mode" position="bottom">
+              <button
+                type="button"
+                onClick={() => onModeChange('calculator')}
+                className={`px-2 py-0.5 rounded font-normal transition flex items-center gap-1 cursor-pointer ${
+                  funnelMode === 'calculator'
+                    ? 'bg-[#1d5fd6] text-white font-medium shadow-xs'
+                    : 'text-[#5d5f60] hover:text-[#131416]'
+                }`}
+                title="Calculator math formula & quote generation"
+              >
+                <Calculator className="w-3.5 h-3.5 text-amber-300" />
+                <span>Calculator</span>
+              </button>
+            </ProFeatureTooltip>
+          </div>
+        )}
       </div>
 
       {/* Center: Toggle Node Library Button */}
-      {onTogglePalette && (
+      {!readOnly && onTogglePalette && (
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -182,8 +186,13 @@ export const BuilderToolbar: React.FC<BuilderToolbarProps> = ({
 
       {/* Right: Actions */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {readOnly && (
+          <span className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 shrink-0">
+            Read-Only View
+          </span>
+        )}
         {/* Undo / Redo Buttons */}
-        {(onUndo || onRedo) && (
+        {!readOnly && (onUndo || onRedo) && (
           <div className="flex items-center rounded-md border border-[#e8eaec] bg-white overflow-hidden shrink-0">
             <button
               type="button"
@@ -207,7 +216,7 @@ export const BuilderToolbar: React.FC<BuilderToolbarProps> = ({
           </div>
         )}
 
-        {onAutoArrange && (
+        {!readOnly && onAutoArrange && (
           <button
             onClick={onAutoArrange}
             className="px-2 h-7 rounded-md border border-[#e8eaec] text-[#5d5f60] hover:text-[#1d5fd6] hover:bg-[#f4f6f8] transition shrink-0 flex items-center gap-1 text-xs font-normal"
@@ -261,7 +270,7 @@ export const BuilderToolbar: React.FC<BuilderToolbarProps> = ({
           </div>
         )}
 
-        {funnel?.id && (
+        {!readOnly && funnel?.id && (
           <Link
             to={`/admin/funnels/${funnel.id}/settings`}
             className="px-2 h-7 rounded-md border border-[#e8eaec] text-xs font-normal text-[#5d5f60] hover:bg-[#f4f6f8] hover:text-[#131416] transition flex items-center gap-1 shrink-0"
@@ -272,9 +281,10 @@ export const BuilderToolbar: React.FC<BuilderToolbarProps> = ({
           </Link>
         )}
 
-        <button
-          onClick={onSave}
-          disabled={isSaving}
+        {!readOnly && (
+          <button
+            onClick={onSave}
+            disabled={isSaving}
           className={`w-[78px] h-7 rounded-md border text-xs transition-colors duration-200 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 select-none disabled:opacity-75 ${
             isSaving
               ? 'border-[#1d5fd6]/40 text-[#1d5fd6] bg-[#dcf1ff]/40 cursor-wait font-normal'
@@ -322,21 +332,24 @@ export const BuilderToolbar: React.FC<BuilderToolbarProps> = ({
               ? 'Save'
               : 'Saved'}
           </span>
-        </button>
+          </button>
+        )}
 
-        <button
-          data-tour="publish-btn"
-          onClick={onPublish}
-          disabled={isPublishing}
-          className="px-3 h-7 rounded-md bg-[#1d5fd6] hover:bg-[#1853bf] text-white text-xs font-medium transition flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 shadow-xs"
-        >
-          {isPublishing ? (
-            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-white" />
-          ) : (
-            <CheckCircle className="w-3.5 h-3.5 shrink-0 text-white" />
-          )}
-          <span>{isPublishing ? 'Publishing...' : 'Publish'}</span>
-        </button>
+        {!readOnly && (
+          <button
+            data-tour="publish-btn"
+            onClick={onPublish}
+            disabled={isPublishing}
+            className="px-3 h-7 rounded-md bg-[#1d5fd6] hover:bg-[#1853bf] text-white text-xs font-medium transition flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50 shadow-xs"
+          >
+            {isPublishing ? (
+              <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-white" />
+            ) : (
+              <CheckCircle className="w-3.5 h-3.5 shrink-0 text-white" />
+            )}
+            <span>{isPublishing ? 'Publishing...' : 'Publish'}</span>
+          </button>
+        )}
       </div>
     </header>
   );

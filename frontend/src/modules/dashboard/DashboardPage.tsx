@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { useAuthStore } from '../../store/authStore';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -24,9 +26,12 @@ import {
   Plus,
   ExternalLink,
   TrendingUp,
-  PieChart
+  PieChart,
+  AlertTriangle
 } from 'lucide-react';
 import { SeoHelmet } from '../../components/SeoHelmet';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 
 // Register Chart.js components
 ChartJS.register(
@@ -42,24 +47,26 @@ ChartJS.register(
 );
 
 export const DashboardPage: React.FC = () => {
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const { activeTenant, role, isPlatformAdmin, permissions } = useAuthStore();
+  const activeTenantId = activeTenant?.id;
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const { data, isLoading: loading } = useQuery({
+    queryKey: ['workspace-dashboard', activeTenantId],
+    queryFn: () => api.get('/api/dashboard'),
+    enabled: perms.can_view_dashboard,
+  });
 
-  useEffect(() => {
-    loadDashboard();
-  }, []);
-
-  const loadDashboard = async () => {
-    try {
-      setLoading(true);
-      const res = await api.get('/api/dashboard');
-      setData(res);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  if (!perms.can_view_dashboard) {
+    return (
+      <AccessRestrictedCard
+        title="Dashboard Access Restricted"
+        description="Your current role is scoped to Leads & Submissions only. Open Leads & Submissions to view lead details and update statuses."
+        role={role}
+        backTo="/admin/submissions"
+        backLabel="Go to Leads & Submissions"
+      />
+    );
+  }
 
   if (loading) {
     return (
@@ -225,14 +232,36 @@ export const DashboardPage: React.FC = () => {
           <h1 className="text-xl font-semibold text-[#131416]">Overview</h1>
           <p className="text-xs text-[#5d5f60] mt-0.5">Real-time funnel completions, leads, and usage quota</p>
         </div>
-        <Link
-          to="/admin/funnels/create"
-          className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] transition self-start sm:self-auto shadow-xs"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Create Funnel</span>
-        </Link>
+        {perms.can_create_funnel && (
+          <Link
+            to="/admin/funnels/create"
+            className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] transition self-start sm:self-auto shadow-xs"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Create Funnel</span>
+          </Link>
+        )}
       </div>
+
+      {/* Monthly Lead Quota Exhausted Blocker Alert */}
+      {usage?.is_lead_quota_exhausted && (
+        <div className="p-4 rounded-xl bg-[#fffbeb] border border-[#fde68a] text-[#92400e] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-[#d97706]" />
+            <span>
+              <strong>Monthly Lead Quota Reached ({usage.submissions?.used ?? 0} / {usage.submissions?.limit ?? 100}):</strong> New visitor lead submissions are blocked until next month or plan upgrade.
+            </span>
+          </div>
+          {perms.can_manage_billing && (
+            <Link
+              to="/admin/billing"
+              className="px-3 py-1.5 rounded-lg bg-[#d97706] text-white text-xs font-semibold hover:bg-[#b45309] transition shrink-0 self-start sm:self-auto"
+            >
+              Upgrade Plan
+            </Link>
+          )}
+        </div>
+      )}
 
       {/* 4 Category-Coded Metric Cards with Pastel Category Tiles */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -268,10 +297,19 @@ export const DashboardPage: React.FC = () => {
             <div className="text-2xl sm:text-3xl font-extrabold text-[#131416] tracking-tight">
               {Number(metrics?.total_leads ?? metrics?.total_submissions ?? 0).toLocaleString()}
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-[#2f7a45] font-medium">
-              <span className="px-1.5 py-0.5 rounded bg-[#dcfae5] border border-[#bbf7d0]">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium flex-wrap">
+              <span className="px-1.5 py-0.5 rounded bg-[#dcfae5] text-[#2f7a45] border border-[#bbf7d0]">
                 {metrics?.qualified_submissions ?? metrics?.total_leads ?? 0} qualified
               </span>
+              {usage?.submissions && (
+                <span className={`px-1.5 py-0.5 rounded border ${
+                  usage.is_lead_quota_exhausted
+                    ? 'bg-[#fef2f2] text-[#b91c1c] border-[#fecaca] font-bold'
+                    : 'bg-[#f8fafc] text-[#5d5f60] border-[#e2e5e9]'
+                }`}>
+                  {usage.submissions.used} / {usage.submissions.is_unlimited ? '∞' : usage.submissions.limit} mo quota
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -381,13 +419,15 @@ export const DashboardPage: React.FC = () => {
             <GitFork className="w-8 h-8 text-[#5d5f60] mx-auto mb-2.5" />
             <p className="text-xs font-medium text-[#131416]">No funnels created yet</p>
             <p className="text-xs text-[#5d5f60] mt-1">Start by creating your first branching quiz funnel.</p>
-            <Link
-              to="/admin/funnels/create"
-              className="mt-3 inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Funnel</span>
-            </Link>
+            {perms.can_create_funnel && (
+              <Link
+                to="/admin/funnels/create"
+                className="mt-3 inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Funnel</span>
+              </Link>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-[#f0f1f2]">
@@ -428,7 +468,7 @@ export const DashboardPage: React.FC = () => {
                     to={`/admin/funnels/${funnel.id}/builder`}
                     className="px-2.5 h-7 inline-flex items-center rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] transition shadow-xs"
                   >
-                    Builder
+                    {perms.can_edit_funnel ? 'Builder' : 'View Flow'}
                   </Link>
                 </div>
               </div>

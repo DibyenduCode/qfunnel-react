@@ -1,7 +1,7 @@
 import React from 'react';
-import logoLight from '../assets/logo.png';
-import logoWhite from '../assets/logo-white.png';
-import logoMark from '../assets/logo-mark.png';
+import logoLight from '../assets/logo.webp';
+import logoWhite from '../assets/logo-white.webp';
+import logoMark from '../assets/logo-mark.webp';
 
 interface BrandLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -10,7 +10,7 @@ interface BrandLogoProps {
   className?: string;
 }
 
-export const BrandLogo: React.FC<BrandLogoProps> = ({
+export const BrandLogo: React.FC<BrandLogoProps> = React.memo(({
   size = 'md',
   variant = 'full',
   className = '',
@@ -34,9 +34,10 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       <img
         src={logoSrc}
         alt="FilterFunnel"
+        decoding="async"
         className={`${isMark ? heights.markH : heights.h} w-auto object-contain shrink-0`}
         draggable={false}
       />
     </div>
   );
-};
+});

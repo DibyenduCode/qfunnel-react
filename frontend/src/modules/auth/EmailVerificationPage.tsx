@@ -111,7 +111,20 @@ export const EmailVerificationPage: React.FC = () => {
       setSuccessMsg('Email verified successfully! Redirecting...');
       setTimeout(() => {
         const isSuper = useAuthStore.getState().isPlatformAdmin;
-        window.location.href = isSuper ? '/admin/platform' : '/admin/dashboard';
+        const searchParams = new URLSearchParams(window.location.search);
+        const urlPlan = searchParams.get('plan') || '';
+        const intendedPlan = urlPlan || sessionStorage.getItem('qfunnel_intended_plan') || '';
+        const urlPromo = searchParams.get('promo') || '';
+        const intendedPromo = urlPromo || sessionStorage.getItem('qfunnel_intended_promo') || '';
+        if (isSuper) {
+          window.location.href = '/admin/platform';
+        } else if (intendedPlan) {
+          const qs = new URLSearchParams({ plan: intendedPlan });
+          if (intendedPromo) qs.set('promo', intendedPromo);
+          window.location.href = `/admin/billing?${qs.toString()}`;
+        } else {
+          window.location.href = '/admin/dashboard';
+        }
       }, 600);
     } catch {
       inputRefs.current[0]?.focus();

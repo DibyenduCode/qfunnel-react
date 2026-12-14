@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import { UserPlus, AlertCircle, Loader2, Eye, EyeOff } from 'lucide-react';
 import { SeoHelmet } from '../../components/SeoHelmet';
@@ -15,30 +15,58 @@ export const RegisterPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const { user, isPlatformAdmin, checkAuth, register } = useAuthStore();
+  const { user, isPlatformAdmin, isAffiliate, checkAuth, register } = useAuthStore();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const intendedPlan = (searchParams.get('plan') || '').trim();
+  const intendedPromo = (searchParams.get('promo') || '').trim().toUpperCase();
 
   React.useEffect(() => {
+    if (intendedPlan) {
+      sessionStorage.setItem('qfunnel_intended_plan', intendedPlan);
+    }
+    if (intendedPromo) {
+      sessionStorage.setItem('qfunnel_intended_promo', intendedPromo);
+    }
+    const targetPlan = intendedPlan || sessionStorage.getItem('qfunnel_intended_plan') || '';
+    const postAuthDest = isPlatformAdmin
+      ? '/admin/platform'
+      : targetPlan
+      ? `/admin/billing?plan=${encodeURIComponent(targetPlan)}`
+      : '/admin/dashboard';
+
     if (user) {
-      if (!user.email_verified_at) {
-        navigate('/verify-email', { replace: true });
+      if (isAffiliate) {
+        navigate('/partner/dashboard', { replace: true });
+      } else if (!user.email_verified_at) {
+        navigate(targetPlan ? `/verify-email?plan=${encodeURIComponent(targetPlan)}` : '/verify-email', { replace: true });
       } else {
-        navigate(isPlatformAdmin ? '/admin/platform' : '/admin/dashboard', { replace: true });
+        navigate(postAuthDest, { replace: true });
       }
     } else {
       checkAuth().then((isAuthed) => {
         if (isAuthed) {
           const u = useAuthStore.getState().user;
           const isSuper = useAuthStore.getState().isPlatformAdmin;
-          if (u && !u.email_verified_at) {
-            navigate('/verify-email', { replace: true });
+          const isAff = useAuthStore.getState().isAffiliate;
+          if (isAff) {
+            navigate('/partner/dashboard', { replace: true });
+          } else if (u && !u.email_verified_at) {
+            navigate(targetPlan ? `/verify-email?plan=${encodeURIComponent(targetPlan)}` : '/verify-email', { replace: true });
           } else {
-            navigate(isSuper ? '/admin/platform' : '/admin/dashboard', { replace: true });
+            navigate(
+              isSuper
+                ? '/admin/platform'
+                : targetPlan
+                ? `/admin/billing?plan=${encodeURIComponent(targetPlan)}`
+                : '/admin/dashboard',
+              { replace: true }
+            );
           }
         }
       });
     }
-  }, [user, isPlatformAdmin]);
+  }, [user, isPlatformAdmin, isAffiliate, intendedPlan]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,7 +87,13 @@ export const RegisterPage: React.FC = () => {
 
     try {
       await register(name, email, password, workspace);
-      navigate('/verify-email');
+      const targetPlan = intendedPlan || sessionStorage.getItem('qfunnel_intended_plan') || '';
+      if (targetPlan) {
+        sessionStorage.setItem('qfunnel_intended_plan', targetPlan);
+        navigate(`/verify-email?plan=${encodeURIComponent(targetPlan)}`);
+      } else {
+        navigate('/verify-email');
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'Registration failed. Please check inputs.');
     } finally {
@@ -192,7 +226,10 @@ export const RegisterPage: React.FC = () => {
 
       <div className="pt-2 text-center text-xs text-[#5d5f60]">
         Already registered?{' '}
-        <Link to="/login" className="text-[#1d5fd6] font-semibold hover:underline">
+        <Link
+          to={intendedPlan ? `/login?plan=${encodeURIComponent(intendedPlan)}` : '/login'}
+          className="text-[#1d5fd6] font-semibold hover:underline"
+        >
           Sign in
         </Link>
       </div>

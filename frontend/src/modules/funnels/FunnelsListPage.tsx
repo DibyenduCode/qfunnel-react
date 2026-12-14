@@ -7,6 +7,8 @@ import { UpgradeModal } from '../../components/UpgradeModal';
 import { ProFeatureTooltip } from '../../components/ProFeatureTooltip';
 import { SeoHelmet } from '../../components/SeoHelmet';
 import { showConfirm, showAlert } from '../../utils/swal';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 import {
   GitFork,
   Plus,
@@ -26,7 +28,8 @@ import {
 } from 'lucide-react';
 
 export const FunnelsListPage: React.FC = () => {
-  const { activeTenant, features, isPlatformAdmin, limits, refreshLimits } = useAuthStore();
+  const { activeTenant, features, isPlatformAdmin, role, permissions, limits, refreshLimits } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
   const [funnels, setFunnels] = useState<Funnel[]>([]);
   const [usage, setUsage] = useState<any>(null);
   const [search, setSearch] = useState('');
@@ -48,8 +51,12 @@ export const FunnelsListPage: React.FC = () => {
   );
 
   useEffect(() => {
-    loadFunnels();
-  }, [statusFilter]);
+    if (perms.can_view_funnels) {
+      loadFunnels();
+    } else {
+      setLoading(false);
+    }
+  }, [statusFilter, perms.can_view_funnels]);
 
   const loadFunnels = async () => {
     try {
@@ -141,6 +148,16 @@ export const FunnelsListPage: React.FC = () => {
     }
   };
 
+  if (!perms.can_view_funnels) {
+    return (
+      <AccessRestrictedCard
+        title="Funnels Access Restricted"
+        description="Your current role is scoped to Leads & Submissions only and does not include funnel access."
+        role={role}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
       <SeoHelmet title="Quiz Funnels" noindex />
@@ -151,40 +168,42 @@ export const FunnelsListPage: React.FC = () => {
           <p className="text-xs text-[#5d5f60] mt-0.5">Manage, design, and publish your branching logic funnels</p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Link
-            to="/admin/templates"
-            className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#eff6ff] text-[#1d5fd6] border border-[#bfdbfe] text-xs font-semibold hover:bg-[#dbeafe] transition shadow-xs"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Template Library</span>
-          </Link>
-
-          {isAtLimit ? (
-            <button
-              onClick={() => {
-                setUpgradeFeature({
-                  name: `Funnel Limit Reached (${limits?.current_funnels}/${limits?.max_funnels})`,
-                  desc: `You have reached your limit of ${limits?.max_funnels} funnels on the ${limits?.plan_name || 'Starter'} plan. Upgrade to create more funnels.`,
-                });
-                setUpgradeModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#d97706] text-white text-xs font-medium hover:bg-[#b45309] transition self-start sm:self-auto shadow-xs"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Create Funnel (Limit Reached)</span>
-            </button>
-          ) : (
+        {perms.can_create_funnel && (
+          <div className="flex items-center gap-2">
             <Link
-              to="/admin/funnels/create"
-              data-tour="create-funnel-btn"
-              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] transition self-start sm:self-auto shadow-xs"
+              to="/admin/templates"
+              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#eff6ff] text-[#1d5fd6] border border-[#bfdbfe] text-xs font-semibold hover:bg-[#dbeafe] transition shadow-xs"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Funnel</span>
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Template Library</span>
             </Link>
-          )}
-        </div>
+
+            {isAtLimit ? (
+              <button
+                onClick={() => {
+                  setUpgradeFeature({
+                    name: `Funnel Limit Reached (${limits?.current_funnels}/${limits?.max_funnels})`,
+                    desc: `You have reached your limit of ${limits?.max_funnels} funnels on the ${limits?.plan_name || 'Starter'} plan. Upgrade to create more funnels.`,
+                  });
+                  setUpgradeModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#d97706] text-white text-xs font-medium hover:bg-[#b45309] transition self-start sm:self-auto shadow-xs"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Create Funnel (Limit Reached)</span>
+              </button>
+            ) : (
+              <Link
+                to="/admin/funnels/create"
+                data-tour="create-funnel-btn"
+                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] transition self-start sm:self-auto shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Funnel</span>
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Workspace Suspended Alert */}
@@ -196,12 +215,14 @@ export const FunnelsListPage: React.FC = () => {
               <strong>Workspace Suspended:</strong> All funnels are paused and public visitor submissions are blocked. Please resolve your billing to reactivate your workspace.
             </span>
           </div>
-          <Link
-            to="/admin/billing"
-            className="px-3 py-1.5 rounded-lg bg-[#dc2626] text-white text-xs font-semibold hover:bg-[#b91c1c] transition shrink-0"
-          >
-            Resolve Subscription
-          </Link>
+          {perms.can_manage_billing && (
+            <Link
+              to="/admin/billing"
+              className="px-3 py-1.5 rounded-lg bg-[#dc2626] text-white text-xs font-semibold hover:bg-[#b91c1c] transition shrink-0"
+            >
+              Resolve Subscription
+            </Link>
+          )}
         </div>
       )}
 
@@ -214,12 +235,14 @@ export const FunnelsListPage: React.FC = () => {
               <strong>Monthly Lead Quota Reached:</strong> You have captured {usage.submissions?.used} of {usage.submissions?.limit} leads this month. New lead submissions are paused.
             </span>
           </div>
-          <Link
-            to="/admin/billing"
-            className="px-3 py-1.5 rounded-lg bg-[#d97706] text-white text-xs font-semibold hover:bg-[#b45309] transition shrink-0"
-          >
-            Upgrade Quota
-          </Link>
+          {perms.can_manage_billing && (
+            <Link
+              to="/admin/billing"
+              className="px-3 py-1.5 rounded-lg bg-[#d97706] text-white text-xs font-semibold hover:bg-[#b45309] transition shrink-0"
+            >
+              Upgrade Quota
+            </Link>
+          )}
         </div>
       )}
 
@@ -291,14 +314,16 @@ export const FunnelsListPage: React.FC = () => {
           <GitFork className="w-8 h-8 text-[#5d5f60] mx-auto mb-2.5" />
           <h3 className="text-sm font-semibold text-[#131416]">No funnels found</h3>
           <p className="text-xs text-[#5d5f60] mt-1">Get started by building your first interactive branching funnel.</p>
-          <Link
-            to="/admin/funnels/create"
-            data-tour="create-funnel-btn"
-            className="mt-4 inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] shadow-xs"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Create Funnel</span>
-          </Link>
+          {perms.can_create_funnel && (
+            <Link
+              to="/admin/funnels/create"
+              data-tour="create-funnel-btn"
+              className="mt-4 inline-flex items-center gap-1.5 px-3 h-8 rounded-md bg-[#1d5fd6] text-white text-xs font-medium hover:bg-[#1853bf] shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create Funnel</span>
+            </Link>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -356,32 +381,36 @@ export const FunnelsListPage: React.FC = () => {
 
               <div className="pt-3 border-t border-[#f0f1f2] flex items-center justify-between">
                 <div className="flex items-center gap-1">
-                  <Link
-                    to={`/admin/funnels/${f.id}/settings`}
-                    className="p-1.5 text-[#5d5f60] hover:text-[#1d5fd6] rounded-lg hover:bg-[#dcf1ff]/40 transition"
-                    title="Funnel Settings"
-                  >
-                    <Settings className="w-3.5 h-3.5" />
-                  </Link>
-                  <ProFeatureTooltip feature="funnel_cloning" position="top">
-                    <button
-                      onClick={() => handleDuplicate(f.id)}
-                      disabled={actionLoadingId === f.id}
-                      className="p-1.5 text-[#5d5f60] hover:text-[#1d5fd6] rounded-lg hover:bg-[#dcf1ff]/40 transition disabled:opacity-50 cursor-pointer"
-                      title={!Boolean(features?.funnel_cloning || isPlatformAdmin) ? 'Upgrade to Pro to Clone Funnels' : 'Duplicate Funnel'}
+                  {perms.can_edit_funnel && (
+                    <Link
+                      to={`/admin/funnels/${f.id}/settings`}
+                      className="p-1.5 text-[#5d5f60] hover:text-[#1d5fd6] rounded-lg hover:bg-[#dcf1ff]/40 transition"
+                      title="Funnel Settings"
                     >
-                      {actionLoadingId === f.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1d5fd6]" />
-                      ) : !Boolean(features?.funnel_cloning || isPlatformAdmin) ? (
-                        <span className="flex items-center gap-0.5">
-                          <Copy className="w-3.5 h-3.5 opacity-60" />
-                          <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1 rounded font-mono">PRO</span>
-                        </span>
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </ProFeatureTooltip>
+                      <Settings className="w-3.5 h-3.5" />
+                    </Link>
+                  )}
+                  {perms.can_create_funnel && (
+                    <ProFeatureTooltip feature="funnel_cloning" position="top">
+                      <button
+                        onClick={() => handleDuplicate(f.id)}
+                        disabled={actionLoadingId === f.id}
+                        className="p-1.5 text-[#5d5f60] hover:text-[#1d5fd6] rounded-lg hover:bg-[#dcf1ff]/40 transition disabled:opacity-50 cursor-pointer"
+                        title={!Boolean(features?.funnel_cloning || isPlatformAdmin) ? 'Upgrade to Pro to Clone Funnels' : 'Duplicate Funnel'}
+                      >
+                        {actionLoadingId === f.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1d5fd6]" />
+                        ) : !Boolean(features?.funnel_cloning || isPlatformAdmin) ? (
+                          <span className="flex items-center gap-0.5">
+                            <Copy className="w-3.5 h-3.5 opacity-60" />
+                            <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1 rounded font-mono">PRO</span>
+                          </span>
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </ProFeatureTooltip>
+                  )}
                   {f.status === 'published' && (
                     <a
                       href={`/quiz/${f.slug}`}
@@ -393,47 +422,51 @@ export const FunnelsListPage: React.FC = () => {
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}
-                  <button
-                    onClick={() => handleDelete(f.id)}
-                    disabled={actionLoadingId === f.id}
-                    className="p-1.5 text-[#c41c29] hover:text-[#831c1e] rounded-lg hover:bg-[#ffedea] transition disabled:opacity-50"
-                    title="Delete Funnel"
-                  >
-                    {actionLoadingId === f.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#c41c29]" />
-                    ) : (
-                      <Trash2 className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                  {perms.can_delete_funnel && (
+                    <button
+                      onClick={() => handleDelete(f.id)}
+                      disabled={actionLoadingId === f.id}
+                      className="p-1.5 text-[#c41c29] hover:text-[#831c1e] rounded-lg hover:bg-[#ffedea] transition disabled:opacity-50"
+                      title="Delete Funnel"
+                    >
+                      {actionLoadingId === f.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#c41c29]" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => handlePublishToggle(f)}
-                    disabled={actionLoadingId === f.id}
-                    className={`px-2.5 h-7 rounded-lg text-xs font-semibold transition flex items-center gap-1 disabled:opacity-50 ${
-                      f.status === 'published'
-                        ? 'border border-[#e2e5e9] text-[#5d5f60] hover:bg-[#f4f6f8]'
-                        : 'border border-[#b9e6fe] bg-[#dcf1ff] text-[#0a3a80] hover:bg-[#b9e6fe]'
-                    }`}
-                  >
-                    {actionLoadingId === f.id && (
-                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                    )}
-                    <span>
-                      {actionLoadingId === f.id
-                        ? 'Updating...'
-                        : f.status === 'published'
-                        ? 'Unpublish'
-                        : 'Publish'}
-                    </span>
-                  </button>
+                  {perms.can_publish_funnel && (
+                    <button
+                      onClick={() => handlePublishToggle(f)}
+                      disabled={actionLoadingId === f.id}
+                      className={`px-2.5 h-7 rounded-lg text-xs font-semibold transition flex items-center gap-1 disabled:opacity-50 ${
+                        f.status === 'published'
+                          ? 'border border-[#e2e5e9] text-[#5d5f60] hover:bg-[#f4f6f8]'
+                          : 'border border-[#b9e6fe] bg-[#dcf1ff] text-[#0a3a80] hover:bg-[#b9e6fe]'
+                      }`}
+                    >
+                      {actionLoadingId === f.id && (
+                        <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                      )}
+                      <span>
+                        {actionLoadingId === f.id
+                          ? 'Updating...'
+                          : f.status === 'published'
+                          ? 'Unpublish'
+                          : 'Publish'}
+                      </span>
+                    </button>
+                  )}
 
                   <Link
                     to={`/admin/funnels/${f.id}/builder`}
                     className="px-3 h-7 inline-flex items-center rounded-lg bg-[#1d5fd6] text-white text-xs font-semibold hover:bg-[#1853bf] transition shadow-xs"
                   >
-                    Builder
+                    {perms.can_edit_funnel ? 'Builder' : 'View Flow'}
                   </Link>
                 </div>
               </div>

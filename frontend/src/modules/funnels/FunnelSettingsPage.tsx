@@ -4,6 +4,8 @@ import { api, resolveMediaUrl } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
 import { UpgradeModal } from '../../components/UpgradeModal';
 import { ProFeatureTooltip } from '../../components/ProFeatureTooltip';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 import {
   ArrowLeft,
   Save,
@@ -26,7 +28,9 @@ import {
 
 export const FunnelSettingsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { isPlatformAdmin } = useAuthStore();
+  const { isPlatformAdmin, role, permissions } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const canEditFunnel = perms.can_edit_funnel;
 
   const [funnel, setFunnel] = useState<any>(null);
   const [name, setName] = useState('');
@@ -107,8 +111,12 @@ export const FunnelSettingsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    loadSettings();
-  }, [id]);
+    if (canEditFunnel) {
+      loadSettings();
+    } else {
+      setLoading(false);
+    }
+  }, [id, canEditFunnel]);
 
   const loadSettings = async () => {
     try {
@@ -220,6 +228,18 @@ export const FunnelSettingsPage: React.FC = () => {
     setCopiedMode(mode);
     setTimeout(() => setCopiedMode(null), 2000);
   };
+
+  if (!canEditFunnel) {
+    return (
+      <AccessRestrictedCard
+        title="Funnel Settings Restricted"
+        description="Your current role has read-only access and cannot modify funnel settings or tracking configuration."
+        role={role}
+        backTo="/admin/funnels"
+        backLabel="Back to Funnels"
+      />
+    );
+  }
 
   if (loading) {
     return (

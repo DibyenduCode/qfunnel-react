@@ -30,10 +30,8 @@ export const resolveMediaUrl = (url: string | null | undefined): string => {
     return clean;
   }
   const base = getBaseApiUrl();
-  // Strip legacy local subfolder /qfunnel2 if not running under /qfunnel2
-  if (!base.startsWith('/qfunnel2') && clean.startsWith('/qfunnel2/')) {
-    clean = clean.replace(/^\/qfunnel2/, '');
-  }
+  // Normalize away any legacy local subfolder /qfunnel2 prefix before prepending current base
+  clean = clean.replace(/^\/qfunnel2(?=\/)/, '');
   const normalized = clean.startsWith('/') ? clean : `/${clean}`;
   return `${base}${normalized}`;
 };
@@ -84,7 +82,9 @@ interface RequestOptions extends RequestInit {
 }
 
 export async function apiRequest<T = any>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-  const token = await fetchCsrfToken();
+  const method = (options.method || 'GET').toUpperCase();
+  const isReadMethod = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+  const token = isReadMethod ? csrfToken || '' : await fetchCsrfToken();
   const headers = new Headers(options.headers || {});
 
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {

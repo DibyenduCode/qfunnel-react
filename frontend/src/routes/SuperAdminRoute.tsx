@@ -3,14 +3,14 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 
 export const SuperAdminRoute: React.FC<{ children: React.ReactElement }> = ({ children }) => {
-  const { user, isPlatformAdmin, isLoading, checkAuth } = useAuthStore();
+  const { user, isPlatformAdmin, isAffiliate, isLoading, hasResolvedAuth, checkAuth } = useAuthStore();
   const location = useLocation();
 
   useEffect(() => {
-    if (!user) {
+    if (!user && !hasResolvedAuth) {
       checkAuth();
     }
-  }, []);
+  }, [user, hasResolvedAuth]);
 
   if (isLoading) {
     return (
@@ -21,6 +21,9 @@ export const SuperAdminRoute: React.FC<{ children: React.ReactElement }> = ({ ch
   }
 
   if (!user || !isPlatformAdmin) {
+    if (user && isAffiliate) {
+      return <Navigate to="/partner/dashboard" replace />;
+    }
     return <Navigate to="/login" replace />;
   }
 

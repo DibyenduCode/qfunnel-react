@@ -22,7 +22,10 @@ import {
   LifeBuoy,
   LayoutTemplate,
   GitFork,
-  ArrowRight
+  ArrowRight,
+  Tag,
+  Award,
+  TrendingUp
 } from 'lucide-react';
 
 export const SuperAdminLayout: React.FC = () => {
@@ -36,11 +39,18 @@ export const SuperAdminLayout: React.FC = () => {
     setAvatarError(false);
   }, [user?.avatar_url]);
 
+  useEffect(() => {
+    document.title = 'Platform Console — FilterFunnel.in';
+  }, [location.pathname]);
+
   const navigation = [
     { name: 'Platform Overview', href: '/admin/platform', icon: LayoutDashboard, chip: 'bg-[#dcf1ff] text-[#1d5fd6]' },
     { name: 'Customers & Workspaces', href: '/admin/platform/customers', icon: Users, chip: 'bg-[#dcfae5] text-[#2f7a45]' },
     { name: 'Workflow Templates', href: '/admin/platform/templates', icon: LayoutTemplate, chip: 'bg-[#fdf2f8] text-[#be185d]' },
     { name: 'Plans & Feature Quotas', href: '/admin/platform/plans', icon: Layers, chip: 'bg-[#fef3c7] text-[#b45309]' },
+    { name: 'Promo Codes', href: '/admin/platform/promo-codes', icon: Tag, chip: 'bg-[#dcfce7] text-[#15803d]' },
+    { name: 'Affiliate Partners', href: '/admin/platform/affiliates', icon: Award, chip: 'bg-[#e0f2fe] text-[#0369a1]' },
+    { name: 'Sales & Commissions', href: '/admin/platform/sales-reports', icon: TrendingUp, chip: 'bg-[#dcfce7] text-[#15803d]' },
     { name: 'Payment Gateways', href: '/admin/platform/payment-gateways', icon: CreditCard, chip: 'bg-[#e0e7ff] text-[#3730a3]' },
     { name: 'Email & Global SMTP', href: '/admin/platform/email-settings', icon: Mail, chip: 'bg-[#ffedd5] text-[#c2410c]' },
     { name: 'Compliance & Legal CMS', href: '/admin/platform/legal-pages', icon: Scale, chip: 'bg-[#fce7f3] text-[#9d174d]' },

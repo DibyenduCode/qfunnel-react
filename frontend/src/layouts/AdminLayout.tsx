@@ -26,9 +26,12 @@ import {
 } from 'lucide-react';
 import { OnboardingTourModal } from '../components/OnboardingTourModal';
 import { useTourStore } from '../store/tourStore';
+import { resolveWorkspacePermissions, getRoleDisplayLabel, getDefaultWorkspaceHomeRoute } from '../utils/permissions';
 
 export const AdminLayout: React.FC = () => {
-  const { user, activeTenant, userTenants, switchWorkspace, logout, isPlatformAdmin, limits, refreshLimits } = useAuthStore();
+  const { user, activeTenant, role, permissions, userTenants, switchWorkspace, logout, isPlatformAdmin, limits, refreshLimits } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const homeRoute = getDefaultWorkspaceHomeRoute(role, isPlatformAdmin, permissions);
   const { checkAutoStart, startTour } = useTourStore();
   const location = useLocation();
   const navigate = useNavigate();
@@ -37,10 +40,18 @@ export const AdminLayout: React.FC = () => {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
 
-  // Automatically initiate guided onboarding tour for new first-time users
   useEffect(() => {
-    checkAutoStart();
-  }, [checkAutoStart]);
+    document.title = activeTenant?.name
+      ? `${activeTenant.name} — FilterFunnel.in`
+      : 'Workspace Dashboard — FilterFunnel.in';
+  }, [activeTenant?.name, location.pathname]);
+
+  // Automatically initiate guided onboarding tour for new first-time users (skip while on billing checkout or telecaller)
+  useEffect(() => {
+    if (perms.can_view_dashboard && !location.pathname.startsWith('/admin/billing')) {
+      checkAutoStart();
+    }
+  }, [location.pathname, checkAutoStart, perms.can_view_dashboard]);
 
   useEffect(() => {
     setAvatarError(false);
@@ -51,17 +62,18 @@ export const AdminLayout: React.FC = () => {
     refreshLimits();
   }, [location.pathname, refreshLimits]);
 
-  const navigation = [
-    { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard, chip: 'bg-[#dcf1ff] text-[#1d5fd6]' },
-    { name: 'Funnels', href: '/admin/funnels', icon: GitFork, chip: 'bg-[#e0e7ff] text-[#3730a3]' },
-    { name: 'Template Library', href: '/admin/templates', icon: LayoutTemplate, chip: 'bg-[#fdf2f8] text-[#be185d]' },
-    { name: 'Leads & Submissions', href: '/admin/submissions', icon: Users, chip: 'bg-[#dcfae5] text-[#2f7a45]' },
-    { name: 'Analytics', href: '/admin/analytics', icon: BarChart3, chip: 'bg-[#fef3c7] text-[#b45309]' },
-    { name: 'Team', href: '/admin/team', icon: Users2, chip: 'bg-[#ccfbf1] text-[#0f766e]' },
-    { name: 'Webhooks', href: '/admin/webhooks', icon: Webhook, chip: 'bg-[#e0f2fe] text-[#0369a1]' },
-    { name: 'Billing', href: '/admin/billing', icon: CreditCard, chip: 'bg-[#dcfce7] text-[#166534]' },
-    { name: 'Settings', href: '/admin/settings', icon: Settings, chip: 'bg-[#f1f5f9] text-[#475569]' },
+  const allNavigation = [
+    { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard, chip: 'bg-[#dcf1ff] text-[#1d5fd6]', visible: perms.can_view_dashboard },
+    { name: 'Funnels', href: '/admin/funnels', icon: GitFork, chip: 'bg-[#e0e7ff] text-[#3730a3]', visible: perms.can_view_funnels },
+    { name: 'Template Library', href: '/admin/templates', icon: LayoutTemplate, chip: 'bg-[#fdf2f8] text-[#be185d]', visible: perms.can_view_templates },
+    { name: 'Leads & Submissions', href: '/admin/submissions', icon: Users, chip: 'bg-[#dcfae5] text-[#2f7a45]', visible: perms.can_view_submissions },
+    { name: 'Analytics', href: '/admin/analytics', icon: BarChart3, chip: 'bg-[#fef3c7] text-[#b45309]', visible: perms.can_view_analytics },
+    { name: 'Team', href: '/admin/team', icon: Users2, chip: 'bg-[#ccfbf1] text-[#0f766e]', visible: perms.can_manage_team },
+    { name: 'Webhooks', href: '/admin/webhooks', icon: Webhook, chip: 'bg-[#e0f2fe] text-[#0369a1]', visible: perms.can_manage_workspace },
+    { name: 'Billing', href: '/admin/billing', icon: CreditCard, chip: 'bg-[#dcfce7] text-[#166534]', visible: perms.can_manage_billing },
+    { name: 'Settings', href: '/admin/settings', icon: Settings, chip: 'bg-[#f1f5f9] text-[#475569]', visible: perms.can_manage_settings },
   ];
+  const navigation = allNavigation.filter((item) => item.visible);
 
   const handleLogout = async () => {
     await logout();
@@ -100,7 +112,7 @@ export const AdminLayout: React.FC = () => {
         <div className="flex flex-col h-full overflow-hidden">
           {/* SaaS Minimal Brand Bar (FilterFunnel) */}
           <div className="h-12 px-4 border-b border-[#e2e5e9] flex items-center justify-between bg-white shrink-0">
-            <Link to="/admin/dashboard" className="flex items-center" title="FilterFunnel Platform">
+            <Link to={homeRoute} className="flex items-center" title="FilterFunnel Platform">
               <BrandLogo size="xs" variant="full" />
             </Link>
             <button
@@ -187,16 +199,18 @@ export const AdminLayout: React.FC = () => {
                     })}
                   </div>
                 </div>
-                <div className="pt-1 px-1">
-                  <Link
-                    to="/admin/settings"
-                    onClick={() => setWorkspaceMenuOpen(false)}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#1d5fd6] hover:bg-[#f8fafc] transition-colors flex items-center gap-1.5"
-                  >
-                    <Settings className="w-3 h-3" />
-                    <span>Workspace & Logo Settings</span>
-                  </Link>
-                </div>
+                {perms.can_manage_settings && (
+                  <div className="pt-1 px-1">
+                    <Link
+                      to="/admin/settings"
+                      onClick={() => setWorkspaceMenuOpen(false)}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#1d5fd6] hover:bg-[#f8fafc] transition-colors flex items-center gap-1.5"
+                    >
+                      <Settings className="w-3 h-3" />
+                      <span>Workspace & Logo Settings</span>
+                    </Link>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -258,7 +272,7 @@ export const AdminLayout: React.FC = () => {
 
           {/* Quota & Usage Widget */}
           {(() => {
-            if (!limits && !isPlatformAdmin) {
+            if (!perms.can_view_dashboard || (!limits && !isPlatformAdmin)) {
               return null;
             }
 
@@ -267,26 +281,41 @@ export const AdminLayout: React.FC = () => {
             const maxFunnels = Math.max(1, Number(limits?.max_funnels ?? 5));
             const pct = currentFunnels > 0 ? Math.min(100, Math.max(4, Math.round((currentFunnels / maxFunnels) * 100))) : 0;
 
+            const maxSubmissions = Number(limits?.max_submissions_per_month ?? 0);
+            const currentSubmissions = Number(limits?.current_submissions_this_month ?? 0);
+            const isLeadExhausted = !isUnlimited && maxSubmissions > 0 && currentSubmissions >= maxSubmissions;
+            const leadPct = maxSubmissions > 0 ? Math.min(100, Math.round((currentSubmissions / maxSubmissions) * 100)) : 0;
+
             return (
               <div className="px-3 pb-3">
                 <div className="p-3 rounded-xl bg-[#f8fafc] border border-[#e2e5e9] space-y-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-bold text-[#131416] truncate">
-                        {isPlatformAdmin ? 'Admin Access' : limits?.plan_name ? `${limits.plan_name} Plan` : 'Starter Plan'}
+                  <div className="space-y-1">
+                    <div className="flex items-start justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-[#131416] leading-snug">
+                        {isPlatformAdmin
+                          ? 'Admin Access'
+                          : limits?.plan_name
+                          ? /plan|deal/i.test(limits.plan_name)
+                            ? limits.plan_name
+                            : `${limits.plan_name} Plan`
+                          : 'Starter Plan'}
                       </span>
-                      {isUnlimited && (
-                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#dcfae5] text-[#2f7a45] uppercase tracking-wider shrink-0">
-                          Active
-                        </span>
+                      {perms.can_manage_billing && (
+                        <Link
+                          to="/admin/billing"
+                          className="text-[#1d5fd6] font-semibold hover:underline shrink-0 text-[11px]"
+                        >
+                          {isUnlimited ? 'Manage' : 'Upgrade'}
+                        </Link>
                       )}
                     </div>
-                    <Link
-                      to="/admin/billing"
-                      className="text-[#1d5fd6] font-semibold hover:underline shrink-0 text-[11px]"
-                    >
-                      {isUnlimited ? 'Manage' : 'Upgrade'}
-                    </Link>
+                    {isUnlimited && (
+                      <div>
+                        <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#dcfae5] text-[#2f7a45] uppercase tracking-wider">
+                          Active
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {isUnlimited ? (
@@ -296,15 +325,30 @@ export const AdminLayout: React.FC = () => {
                     </div>
                   ) : (
                     <>
-                      <div className="w-full bg-[#e2e5e9] h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className="bg-[#1d5fd6] h-full rounded-full transition-[width] duration-300"
-                          style={{ width: `${pct}%` }}
-                        />
+                      <div className="space-y-1">
+                        <div className="w-full bg-[#e2e5e9] h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className="bg-[#1d5fd6] h-full rounded-full transition-[width] duration-300"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] text-[#5d5f60] block truncate">
+                          {currentFunnels} of {maxFunnels} funnels used
+                        </span>
                       </div>
-                      <span className="text-[10px] text-[#5d5f60] block truncate">
-                        {currentFunnels} of {maxFunnels} funnels used
-                      </span>
+                      {maxSubmissions > 0 && (
+                        <div className="space-y-1 pt-1 border-t border-[#e2e5e9]/70">
+                          <div className="w-full bg-[#e2e5e9] h-1.5 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-[width] duration-300 ${isLeadExhausted ? 'bg-[#dc2626]' : 'bg-emerald-500'}`}
+                              style={{ width: `${leadPct}%` }}
+                            />
+                          </div>
+                          <span className={`text-[10px] block truncate ${isLeadExhausted ? 'text-[#dc2626] font-bold' : 'text-[#5d5f60]'}`}>
+                            {currentSubmissions} / {maxSubmissions} leads/mo {isLeadExhausted ? '(Limit Reached)' : ''}
+                          </span>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
@@ -315,28 +359,54 @@ export const AdminLayout: React.FC = () => {
           {/* User Profile Footer */}
           <div className="p-3 border-t border-[#e2e5e9] bg-white shrink-0">
             <div className="flex items-center justify-between p-2 rounded-xl bg-[#f8fafc] border border-[#e2e5e9]">
-              <Link
-                to="/admin/settings"
-                className="flex items-center gap-2.5 min-w-0 group hover:opacity-85 transition-opacity"
-                title="Profile & Workspace Settings"
-              >
-                {user?.avatar_url && !avatarError ? (
-                  <img
-                    src={resolveMediaUrl(user.avatar_url)}
-                    alt={user.name || 'User'}
-                    onError={() => setAvatarError(true)}
-                    className="w-7 h-7 rounded-lg object-cover border border-[#e2e5e9] shrink-0"
-                  />
-                ) : (
-                  <div className="w-7 h-7 rounded-lg bg-[#dcf1ff] text-[#1d5fd6] font-bold text-xs flex items-center justify-center shrink-0 border border-[#b9e6fe]">
-                    {user?.name?.charAt(0).toUpperCase() || 'U'}
+              {perms.can_manage_settings ? (
+                <Link
+                  to="/admin/settings"
+                  className="flex items-center gap-2.5 min-w-0 group hover:opacity-85 transition-opacity"
+                  title="Profile & Workspace Settings"
+                >
+                  {user?.avatar_url && !avatarError ? (
+                    <img
+                      src={resolveMediaUrl(user.avatar_url)}
+                      alt={user.name || 'User'}
+                      onError={() => setAvatarError(true)}
+                      className="w-7 h-7 rounded-lg object-cover border border-[#e2e5e9] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-7 h-7 rounded-lg bg-[#dcf1ff] text-[#1d5fd6] font-bold text-xs flex items-center justify-center shrink-0 border border-[#b9e6fe]">
+                      {user?.name?.charAt(0).toUpperCase() || 'U'}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#131416] truncate group-hover:text-[#1d5fd6] transition-colors">{user?.name || 'User'}</p>
+                    <p className="text-[11px] text-[#5d5f60] truncate">{user?.email}</p>
                   </div>
-                )}
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#131416] truncate group-hover:text-[#1d5fd6] transition-colors">{user?.name || 'User'}</p>
-                  <p className="text-[11px] text-[#5d5f60] truncate">{user?.email}</p>
+                </Link>
+              ) : (
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {user?.avatar_url && !avatarError ? (
+                    <img
+                      src={resolveMediaUrl(user.avatar_url)}
+                      alt={user.name || 'User'}
+                      onError={() => setAvatarError(true)}
+                      className="w-7 h-7 rounded-lg object-cover border border-[#e2e5e9] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-7 h-7 rounded-lg bg-[#dcf1ff] text-[#1d5fd6] font-bold text-xs flex items-center justify-center shrink-0 border border-[#b9e6fe]">
+                      {user?.name?.charAt(0).toUpperCase() || 'U'}
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-bold text-[#131416] truncate">{user?.name || 'User'}</p>
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-200/80 text-slate-700 shrink-0">
+                        {getRoleDisplayLabel(role, isPlatformAdmin)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5d5f60] truncate">{user?.email}</p>
+                  </div>
                 </div>
-              </Link>
+              )}
               <button
                 onClick={handleLogout}
                 title="Sign Out"
@@ -382,23 +452,32 @@ export const AdminLayout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => startTour(0)}
-              className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 hover:text-slate-900 transition border border-slate-200/80"
-              title="Start Interactive Hands-On Tour"
-            >
-              <HelpCircle className="w-3.5 h-3.5 text-[#1d5fd6]" />
-              <span className="hidden sm:inline">Interactive Tour</span>
-            </button>
+            {!perms.can_manage_workspace && (
+              <span className="hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                {getRoleDisplayLabel(role, isPlatformAdmin)}
+              </span>
+            )}
+            {perms.can_view_dashboard && (
+              <button
+                onClick={() => startTour(0)}
+                className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 hover:text-slate-900 transition border border-slate-200/80"
+                title="Start Interactive Hands-On Tour"
+              >
+                <HelpCircle className="w-3.5 h-3.5 text-[#1d5fd6]" />
+                <span className="hidden sm:inline">Interactive Tour</span>
+              </button>
+            )}
 
-            <Link
-              to="/admin/funnels/create"
-              data-tour="create-funnel-btn"
-              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-[#1d5fd6] text-white text-xs font-semibold hover:bg-[#1853bf] transition shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Funnel</span>
-            </Link>
+            {perms.can_create_funnel && (
+              <Link
+                to="/admin/funnels/create"
+                data-tour="create-funnel-btn"
+                className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-[#1d5fd6] text-white text-xs font-semibold hover:bg-[#1853bf] transition shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Funnel</span>
+              </Link>
+            )}
           </div>
         </header>
 
@@ -411,12 +490,14 @@ export const AdminLayout: React.FC = () => {
                 <strong>Workspace Suspended:</strong> This workspace has been suspended. All active funnels are currently paused and public visitor submissions are disabled.
               </span>
             </div>
-            <Link
-              to="/admin/billing"
-              className="px-2.5 py-1 rounded-md bg-[#dc2626] text-white font-semibold text-[11px] hover:bg-[#b91c1c] transition shrink-0"
-            >
-              Resolve Subscription
-            </Link>
+            {perms.can_manage_billing && (
+              <Link
+                to="/admin/billing"
+                className="px-2.5 py-1 rounded-md bg-[#dc2626] text-white font-semibold text-[11px] hover:bg-[#b91c1c] transition shrink-0"
+              >
+                Resolve Subscription
+              </Link>
+            )}
           </div>
         )}
 

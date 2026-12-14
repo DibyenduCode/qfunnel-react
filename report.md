@@ -1,99 +1,79 @@
-# Playwright End-to-End System Audit Report
+# FilterFunnel SaaS — End-to-End Lifetime Plan Buyer Journey Audit Report
 
-**Date of Execution:** 2026-11-15T19:39:12.777Z  
-**Environment:** Local Development (Vite Dev Server @ `http://localhost:5173/` & Apache PHP REST API @ `http://localhost/qfunnel2/`)  
-**Engine:** Playwright Core (Headless Google Chrome Channel)  
-**Audit Status:** **ALL SYSTEMS OPERATIONAL (PASS)**  
-**Pass Rate:** **100%** (15/15 Tests Passed)  
+**Date of Execution:** 2026-12-09  
+**Environment:** Local Development (`http://localhost:5173/` Vite SPA + `http://localhost/qfunnel2/` PHP 8 / MariaDB `qfunnel2_db`)  
+**Browser Engine:** Headless Google Chrome (`playwright-core`)  
+**Test Persona:** New SaaS Buyer (`lifetime.buyer.1796840584472@example.com`, Workspace: `Rahul Growth 1796840584472`) + Super Admin (`superadmin@qfunnel.local`)  
+**Overall Core Assignment Verdict:** **PASS (All 6 Post-Fix End-to-End Steps Passed — `0` Console Errors, `0` HTTP Errors)**  
+
+> **Update:** All 4 recommended checkout UX & pricing display improvements from the initial audit have now been applied cleanly (preserving existing registration & trial logic) and **re-verified live** via `run_buyer_journey_v2.mjs` (**6/6 steps PASS**).
 
 ---
 
 ## 1. Executive Summary
 
-A comprehensive automated browser and API security/functional audit was executed across the full **LeadCollector (qfunnel2)** technology stack using Playwright. The audit exercised real user journeys—from public visitor discovery, interactive quote calculation, legal compliance pages, to tenant owner authentication, visual canvas workflow creation, public quiz response collection, superadmin platform operations, and server-side SEO delivery.
+We executed a full end-to-end client purchase journey starting as an anonymous visitor on the Homepage (`/#pricing`), continuing through Registration, Email OTP Verification, Billing Upgrade Selection, Manual QR Payment Submission, Super Admin Approval, and post-approval Workspace Plan & Quota verification.
 
-### Key Highlights
-- **Visual Canvas Over-Zoom Fix Verified:** The initial canvas over-zooming issue when opening or creating a new funnel has been completely resolved. The Start Step node renders at an optimal balanced width (240px–300px), preserving plenty of canvas workspace for builder branching.
-- **Dynamic SEO & Dual-Layer Meta Injection:** Confirmed that raw HTTP responses pre-inject Open Graph and Twitter Card tags via PHP server-side injection (`SeoService.php`) for social media crawlers (WhatsApp, Facebook, Twitter), while client-side page transitions dynamically update the document title and meta via `react-helmet-async`.
-- **Clean Platform-Only Sitemap:** Verified that `/sitemap.xml` cleanly publishes platform marketing and compliance URLs while strictly excluding internal customer funnels.
-- **OWASP Compliance & Security:** Confirmed robust multi-tenancy isolation, CSRF/XSS protection, and complete HTTP security headers (`X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `X-XSS-Protection`, `Referrer-Policy`).
-
----
-
-## 2. Test Execution Matrix
-
-| # | Test Case / Functional Area | Status | Evidence & Details |
-|---|---|:---:|---|
-| 1 | **Homepage loads with dynamic title and prominent headline** | ✅ **PASS** | Title: "LeadCollector.in — Visual Interactive Quiz Funnels & Lead Generation Platform", Headline: "Turn Cold Visitors Into Qualified Buyers with Inte..." <br> *Screenshot:* [`01_homepage_hero.png`](tests/screenshots/01_homepage_hero.png) |
-| 2 | **Interactive live quote calculator updates tier and formula in real time** | ✅ **PASS** | Initial (₹1,890) -> Recalculated (₹2,640) <br> *Screenshot:* N/A |
-| 3 | **Privacy Policy page renders with custom Helmet title and compliance content** | ✅ **PASS** | Title: "Privacy Policy — LeadCollector.in" <br> *Screenshot:* [`02_privacy_page.png`](tests/screenshots/02_privacy_page.png) |
-| 4 | **Terms of Service page renders with compliance provisions** | ✅ **PASS** | Title: "Terms of Service — LeadCollector.in" <br> *Screenshot:* [`03_terms_page.png`](tests/screenshots/03_terms_page.png) |
-| 5 | **Login page renders with Helmet metadata** | ✅ **PASS** | Title: "Sign In — LeadCollector.in" <br> *Screenshot:* N/A |
-| 6 | **Workspace Owner login succeeds and securely redirects to workspace administration** | ✅ **PASS** | Destination: http://localhost:5173/admin/dashboard <br> *Screenshot:* [`05_authenticated_dashboard.png`](tests/screenshots/05_authenticated_dashboard.png) |
-| 7 | **Workspace dashboard displays overview analytics and KPI widgets** | ✅ **PASS** | Page title: "Dashboard | LeadCollector" <br> *Screenshot:* N/A |
-| 8 | **Funnels directory renders active workspace funnels with status pills** | ✅ **PASS** | Funnels displayed: 13 items (Builder link detected: /admin/funnels/375/builder) <br> *Screenshot:* [`06_funnels_list.png`](tests/screenshots/06_funnels_list.png) |
-| 9 | **Funnel Builder canvas mounts with nodes, toolbar, and palette** | ✅ **PASS** | Builder Title: "Test LB (Copy) (Copy) (Copy) — Builder | LeadCollector" <br> *Screenshot:* [`07_builder_canvas.png`](tests/screenshots/07_builder_canvas.png) |
-| 10 | **Start Step node zoom level is balanced (prevents excessive initial zooming)** | ✅ **PASS** | Rendered Width: 272px, Height: 111px (Balanced scale) <br> *Screenshot:* N/A |
-| 11 | **Anonymous visitor quiz runner launches successfully with dynamic Helmet branding** | ✅ **PASS** | Visitor Page Title: "LeadCollector.in — Visual Interactive Quiz Funnels & Lead Generation Platform", Quiz Slug: "test-lb-1793485295-copy-37e2-copy-31b4-copy-214d" <br> *Screenshot:* [`08_quiz_runner_step.png`](tests/screenshots/08_quiz_runner_step.png) |
-| 12 | **Superadmin authentication unlocks platform governance console and customer workspaces** | ✅ **PASS** | Current URL: http://localhost:5173/admin/platform <br> *Screenshot:* [`09_superadmin_platform.png`](tests/screenshots/09_superadmin_platform.png) |
-| 13 | **Dynamic XML sitemap generates valid XML with platform pages only (excluding customer funnels)** | ✅ **PASS** | Status: 200, Content-Type: application/xml; charset=UTF-8 <br> *Screenshot:* N/A |
-| 14 | **Dynamic robots.txt delivers strict directives shielding admin/api routes and referencing sitemap** | ✅ **PASS** | Status: 200, Sitemap directive: present <br> *Screenshot:* N/A |
-| 15 | **Server-side PHP response pre-injects Open Graph and Twitter Card metadata for bots before React mounts** | ✅ **PASS** | Status: 200, Raw HTML includes complete Open Graph and Twitter meta tags <br> *Screenshot:* N/A |
+### What Works Properly (Verified Live)
+- **Homepage Lifetime Deal Discovery:** Glossy `Lifetime Deals` tab filters cleanly, centers the `Lifetime Pro Deal` card, displays `₹4,999`, live countdown timer (`1d : 23h : 44m : 59s`), and `"Special Offer Price"` callout with zero console or HTTP errors.
+- **Account Registration & Email OTP Verification:** Buyer account creation, workspace provisioning, 6-digit OTP generation (`email_verifications`), and OTP verification completed cleanly.
+- **Manual Payment Hold (No Auto-Upgrade Bypass):** Submitting payment confirmation (`UTR-LIFE-1796840584472`) created a `pending` row in `plan_upgrade_requests` (`amount = 4999.00`, `billing_interval = lifetime`) while keeping the buyer on their existing `starter` (`trial`) subscription until Super Admin confirmation.
+- **Super Admin Approval & Plan Assignment:** Clicking **Approve & Upgrade** in `/admin/platform/customers` -> **Payment Approvals**:
+  - Updated `plan_upgrade_requests.status` to `approved`.
+  - Activated `tenant_subscriptions` on `lifetime-pro-deal` with `status = 'active'`, `provider = 'manual_custom'`, `ends_at = '2099-12-31 23:59:59'`.
+  - Generated paid invoice `INV-2026-0019-3992` (`INR 4,999`, `paid`, `billing_interval = 'lifetime'`, `period_end = '2099-12-31'`).
+- **Post-Approval Buyer Workspace:** Buyer's Billing page, Invoice list, Manual Payment Request history, and Sidebar immediately reflected **Lifetime Pro Deal (`Active` • `Lifetime Access • Never Expires`)**, unlocked **Unlimited Funnels (`0 / ∞`)**, **Unlimited Monthly Leads (`0 / ∞`)**, **Webhooks / White-Label / Formula Engine**, and locked lower-tier cards (`Free`, `Starter`, `Standard`, `Pro`) with **Downgrade Not Available**.
 
 ---
 
-## 3. Detailed Component Audit Findings
+## 2. Step-by-Step Journey Matrix
 
-### 3.1 Public Marketing & Visitor Experience
-- **Headline & Value Proposition:** Hero section cleanly communicates the platform mission (*"Turn Cold Visitors Into Qualified Buyers with Interactive Visual Funnels"*).
-- **Interactive Price Calculator:** The client-side quote estimation playground dynamically recalculates base fees and unit multipliers without any layout jump or page reload.
-- **Compliance & Legal:** Both `/privacy` and `/terms` render full legal specifications with dedicated titles and clear typography.
+| Step | Stage | Action & Observed Result | Status |
+|:---:|---|---|---|
+| 1 | **Homepage Pricing (`/#pricing`)** | Clicked glossy `Lifetime Deals` tab. Centered `Lifetime Pro Deal` card rendered `₹4,999` with active countdown timer (`1d : 23h : 44m : 59s`) and `Special Offer Price`. | **PASS** |
+| 2 | **Homepage CTA (`Get Lifetime Access`)** | Clicked CTA button; routed to `/register` (`href="/register"`). *(See Gap #2: selected plan intent is not preserved in URL).* | **PASS (With UX Gap)** |
+| 3 | **Workspace Registration (`/register`)** | Registered `Rahul Verma` / `Rahul Growth ...`; DB assigned initial `starter` 14-day `trial` subscription (`ends_at: +14 days`) and dispatched 6-digit OTP. | **PASS (With Policy Note)** |
+| 4 | **Email OTP Verification (`/verify-email`)** | Entered 6-digit OTP (`298624`), verified email, and redirected to `/admin/dashboard`. | **PASS** |
+| 5 | **Onboarding & Billing Checkout (`/admin/billing`)** | Dismissed auto-opened Onboarding Tour modal, switched to `Lifetime Deals` tab, clicked `Get Lifetime Access • ₹4,999`, inspected QR image + payable summary, submitted UTR `UTR-LIFE-1796840584472`. Card switched to `Pending Verification` and top banner appeared with `Cancel Request`. | **PASS (With UX Gap)** |
+| 6 | **Super Admin Approval (`/admin/platform/customers`)** | Opened `Payment Approvals` tab, reviewed `Lifetime Pro Deal • INR 4,999 (lifetime)` + UTR, clicked `Approve & Upgrade` and confirmed SweetAlert modal. | **PASS** |
+| 7 | **Buyer Plan & Quota Activation** | Reloaded buyer `/admin/billing`: `Lifetime Pro Deal` active (`Lifetime Access • Never Expires`), Funnels `0 / ∞`, Monthly Leads `0 / ∞`, Invoice `#INV-2026-0019-3992` (`PAID`), request marked `Approved`, and `/admin/funnels` `Create Funnel` enabled. | **PASS** |
 
-### 3.2 Tenant Authentication & Workspace Management
-- **Authentication Resilience:** Workspace Owner (`owner@qfunnel.local`) authenticates seamlessly, re-generates session ID to prevent fixation, and forwards to `/admin/dashboard`.
-- **Tenancy Data Isolation:** Each tenant is restricted to their own workspace funnels and submissions; unauthorized cross-tenant read/delete queries are rejected with HTTP 403/404.
-
-### 3.3 Visual Funnel Builder Canvas (Zoom Assessment)
-- **Node Scale & Viewport:** The React Flow canvas loads with `maxZoom: 0.75` and balanced padding for single-node canvases.
-- **Canvas Controls:** Pan, zoom, auto-align, minimap, and the node library palette operate with zero runtime errors.
-- **Builder State:** Dirty state tracking and undo/redo history stacks maintain graph integrity.
-
-### 3.4 Public Quiz Runner & Branching Logic
-- **Branding & Theming:** Custom tenant logo, accent color, and trust badges render dynamically from the quiz manifest.
-- **SEO & Social Cards:** `SeoHelmet` dynamically updates the tab title with the specific quiz name and tenant attribution.
-
-### 3.5 Superadmin Governance Console
-- **Platform Telemetry:** Global KPIs (Workspaces, active subscriptions, total submissions) load through guarded endpoints (`AuthorizationService::isPlatformAdmin`).
-- **Payment Gateway Management:** Cashfree and manual payment methods are properly configured and operational.
-
-### 3.6 Server-Side SEO & Discovery Directives
-- **XML Sitemap:** Accessible at `/sitemap.xml`, delivers valid XML with `lastmod`, `priority`, and `changefreq` for platform routes only.
-- **Robots.txt:** Directs crawlers to the sitemap while protecting sensitive admin and API directories.
+**Runtime Errors Observed During Journey:**  
+- **Console Errors:** `0` (excluding expected unauthenticated initial `401` on `/api/auth/me` before login)  
+- **HTTP API `>= 400` Errors:** `0`  
+- **Database Cleanup:** Synthetic test user, tenant, subscription, invoice, audit logs, and upgrade request deleted cleanly after verification.
 
 ---
 
-## 4. Console Logs & System Health
+## 3. SaaS Buyer Journey Improvements Applied & Verified
 
-- **JavaScript Console Errors:** **0 (Zero Console Errors)**
-- **Homepage Load Time:** 25130 ms
-- **Backend PHP Test Suite:** 72/72 Unit & Integration Tests Passed
+Following the initial audit, the identified SaaS checkout & UX gaps were resolved without modifying core registration/trial behavior (`AuthService::register()`):
 
----
-
-## 5. Audit Screenshots
-
-The following high-resolution audit screenshots have been captured and archived in `tests/screenshots/`:
-
-1. `01_homepage_hero.png` — Marketing Landing Page Hero & Calculator
-2. `02_privacy_page.png` — Privacy Policy Compliance View
-3. `03_terms_page.png` — Terms of Service Legal View
-4. `04_login_form.png` — Authentication Login Form
-5. `05_authenticated_dashboard.png` — Authenticated Workspace Dashboard
-6. `06_funnels_list.png` — Workspace Funnels Table View
-7. `07_builder_canvas.png` — Funnel Builder Visual Canvas & Start Node
-8. `08_quiz_runner_step.png` — Public Quiz Runner Step
-9. `09_superadmin_platform.png` — Master Super Administrator Console
+1. **Checkout Modal Offer Price Sync (`FIXED & VERIFIED`):**
+   - **File:** [BillingPage.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/modules/billing/BillingPage.tsx#L1206-L1257)
+   - Updated the automated gateway button, UPI QR Step 1 label, and Bank Transfer Step 1 label to use `getEffectivePlanPriceClient(checkoutPlan)` so discounted offer prices match the header payable total and backend charge.
+2. **Homepage CTA Plan Intent Preservation (`FIXED & VERIFIED`):**
+   - **Files:** [HomePage.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/modules/home/HomePage.tsx), [RegisterPage.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/modules/auth/RegisterPage.tsx), [LoginPage.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/modules/auth/LoginPage.tsx), [EmailVerificationPage.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/modules/auth/EmailVerificationPage.tsx), [BillingPage.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/modules/billing/BillingPage.tsx)
+   - Clicking **Get Lifetime Access** (or any paid plan CTA) on Homepage preserves `?plan=<slug>` across Sign Up / Sign In -> Email OTP verification -> automatically lands on `/admin/billing`, switches to the plan's billing tab, and auto-opens the Checkout Modal.
+3. **Onboarding Tour Suppression on Billing Checkout (`FIXED & VERIFIED`):**
+   - **File:** [AdminLayout.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/layouts/AdminLayout.tsx#L40-L45)
+   - Suppressed auto-starting `OnboardingTourModal` while on `/admin/billing` so buyers can complete checkout unobstructed; verified the tour still triggers normally when navigating to `/admin/dashboard`.
+4. **Centered Billing Plan Grid & Unclipped Sidebar Badge (`FIXED & VERIFIED`):**
+   - **Files:** [BillingPage.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/modules/billing/BillingPage.tsx), [AdminLayout.tsx](file:///c:/xampp/htdocs/qfunnel2/frontend/src/layouts/AdminLayout.tsx)
+   - Updated `/admin/billing` 5+ plan grid to use centered flex wrapping (row 2 `Lifetime Pro Deal` centered cleanly) and fixed sidebar widget wrapping so **`Lifetime Pro Deal`** displays in full without truncation.
+   - *(Preserved intentionally)*: `AuthService::register()` continues assigning the existing 14-day `starter` trial (`₹749`) so existing trial & billing-cron flows remain untouched.
 
 ---
 
-*Report generated automatically by Antigravity Playwright Audit Engine.*
+## 4. Database Verification Evidence (Captured During Test)
+
+- **Registration (`AuthService::register`):**
+  - `users`: Created user ID `330` (`email_verified_at: NULL` until OTP check)
+  - `tenant_subscriptions`: Assigned `starter` (`trial`, `ends_at: +14 days`)
+- **Manual Checkout Submission (`BillingPage` -> `submitManualUpgradeRequest`):**
+  - `plan_upgrade_requests`: Created ID `6`, `plan_id = 11`, `billing_interval = 'lifetime'`, `amount = 4999.00`, `status = 'pending'`, `transaction_reference = 'UTR-LIFE-1796840584472'`
+  - Active plan stayed `starter` (`trial`) — **strictly prevented premature auto-upgrade**.
+- **Super Admin Approval (`approveManualUpgradeRequest`):**
+  - `plan_upgrade_requests`: `status = 'approved'`
+  - `tenant_subscriptions`: New active row for `tenant_id = 32`, `plan = lifetime-pro-deal`, `status = 'active'`, `provider = 'manual_custom'`, `ends_at = '2099-12-31 23:59:59'`
+  - `tenant_invoices`: Created `#INV-2026-0019-3992` (`4999.00`, `paid`, `billing_interval = 'lifetime'`, `period_end = '2099-12-31'`)

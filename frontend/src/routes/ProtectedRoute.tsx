@@ -3,14 +3,14 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 
 export const ProtectedRoute: React.FC<{ children: React.ReactElement }> = ({ children }) => {
-  const { user, isPlatformAdmin, isLoading, checkAuth } = useAuthStore();
+  const { user, isPlatformAdmin, isAffiliate, isLoading, hasResolvedAuth, checkAuth } = useAuthStore();
   const location = useLocation();
 
   useEffect(() => {
-    if (!user) {
+    if (!user && !hasResolvedAuth) {
       checkAuth();
     }
-  }, []);
+  }, [user, hasResolvedAuth]);
 
   if (isLoading) {
     return (
@@ -30,6 +30,11 @@ export const ProtectedRoute: React.FC<{ children: React.ReactElement }> = ({ chi
   // Platform super admins operate exclusively in the Super Admin Console
   if (isPlatformAdmin) {
     return <Navigate to="/admin/platform" replace />;
+  }
+
+  // Affiliate members operate exclusively in the Affiliate Portal
+  if (isAffiliate) {
+    return <Navigate to="/partner/dashboard" replace />;
   }
 
   // Gated: Users MUST verify their email with OTP before accessing the dashboard

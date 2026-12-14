@@ -29,8 +29,16 @@ $router->post('/api/auth/logout', [ApiSpaController::class, 'logout']);
 $router->get('/api/auth/me', [ApiSpaController::class, 'me']);
 $router->post('/api/auth/switch-workspace', [ApiSpaController::class, 'switchWorkspace']);
 
-// Cashfree & Webhooks
+// Affiliate Portal Public Auth & Referral Tracking
+$router->post('/api/affiliate/login', [ApiSpaController::class, 'affiliateLogin']);
+$router->post('/api/affiliate/forgot-password', [ApiSpaController::class, 'affiliateForgotPassword']);
+$router->post('/api/affiliate/reset-password', [ApiSpaController::class, 'affiliateResetPassword']);
+$router->post('/api/affiliate/track-click', [ApiSpaController::class, 'trackAffiliateClick']);
+$router->get('/r/{code}', [ApiSpaController::class, 'referralRedirect']);
+
+// Cashfree, Stripe & Webhooks
 $router->post('/api/webhook/cashfree', [ApiSpaController::class, 'cashfreeWebhook']);
+$router->post('/api/webhook/stripe', [ApiSpaController::class, 'stripeWebhook']);
 
 // Public Legal & Company CMS Pages
 $router->get('/api/public/legal-pages', [ApiSpaController::class, 'publicLegalPages']);
@@ -117,9 +125,19 @@ $router->group([AuthMiddleware::class, CsrfMiddleware::class], function (Router 
 
         // Billing & Subscription Upgrades
         $router->get('/api/billing', [ApiSpaController::class, 'billing']);
+        $router->post('/api/billing/validate-promo', [ApiSpaController::class, 'validatePromoCode']);
         $router->post('/api/billing/upgrade', [ApiSpaController::class, 'upgradePlan']);
+        $router->post('/api/billing/manual-request', [ApiSpaController::class, 'submitManualUpgradeRequest']);
+        $router->post('/api/billing/manual-request/upload-proof', [ApiSpaController::class, 'uploadManualPaymentProof']);
+        $router->post('/api/billing/manual-request/{id}/cancel', [ApiSpaController::class, 'cancelManualUpgradeRequest']);
         $router->post('/api/billing/cashfree/create-order', [ApiSpaController::class, 'createCashfreeOrder']);
         $router->post('/api/billing/cashfree/verify', [ApiSpaController::class, 'verifyCashfreePayment']);
+        $router->post('/api/billing/stripe/create-session', [ApiSpaController::class, 'createStripeSession']);
+        $router->post('/api/billing/stripe/verify', [ApiSpaController::class, 'verifyStripePayment']);
+        $router->post('/api/billing/razorpay/create-order', [ApiSpaController::class, 'createRazorpayOrder']);
+        $router->post('/api/billing/razorpay/verify', [ApiSpaController::class, 'verifyRazorpayPayment']);
+        $router->post('/api/billing/paypal/create-order', [ApiSpaController::class, 'createPayPalOrder']);
+        $router->post('/api/billing/paypal/verify', [ApiSpaController::class, 'verifyPayPalPayment']);
 
         // Workspace Settings & User Profile
         $router->post('/api/settings/workspace', [ApiSpaController::class, 'updateWorkspace']);
@@ -127,6 +145,12 @@ $router->group([AuthMiddleware::class, CsrfMiddleware::class], function (Router 
         $router->post('/api/settings/profile', [ApiSpaController::class, 'updateProfile']);
         $router->post('/api/settings/profile/avatar', [ApiSpaController::class, 'uploadUserAvatar']);
     });
+
+    // Affiliate Partner Authenticated API Group (Isolated from SaaS TenantMiddleware)
+    $router->get('/api/affiliate/dashboard', [ApiSpaController::class, 'affiliateDashboard']);
+    $router->post('/api/affiliate/payout-details', [ApiSpaController::class, 'affiliateUpdatePayoutDetails']);
+    $router->post('/api/affiliate/profile', [ApiSpaController::class, 'affiliateUpdateProfile']);
+    $router->post('/api/affiliate/profile/password', [ApiSpaController::class, 'affiliateUpdatePassword']);
 
     // Super Admin Platform API Group
     $router->group([PlatformAdminMiddleware::class], function (Router $router) {
@@ -138,6 +162,8 @@ $router->group([AuthMiddleware::class, CsrfMiddleware::class], function (Router 
         $router->post('/api/platform/tenants/{id}/assign-plan', [ApiSpaController::class, 'superadminAssignPlan']);
         $router->post('/api/platform/tenants/{id}/billing-cycle', [ApiSpaController::class, 'superadminBillingCycle']);
         $router->post('/api/platform/tenants/{id}/record-payment', [ApiSpaController::class, 'superadminRecordPayment']);
+        $router->post('/api/platform/upgrade-requests/{id}/approve', [ApiSpaController::class, 'superadminApproveUpgradeRequest']);
+        $router->post('/api/platform/upgrade-requests/{id}/reject', [ApiSpaController::class, 'superadminRejectUpgradeRequest']);
         $router->post('/api/platform/tenants/{id}/suspend', [ApiSpaController::class, 'superadminSuspendTenant']);
         $router->post('/api/platform/tenants/{id}/unsuspend', [ApiSpaController::class, 'superadminUnsuspendTenant']);
         $router->post('/api/platform/tenants/{id}/mark-termination-due', [ApiSpaController::class, 'superadminMarkTerminationDue']);
@@ -152,6 +178,26 @@ $router->group([AuthMiddleware::class, CsrfMiddleware::class], function (Router 
         $router->post('/api/platform/plans/{id}/update', [ApiSpaController::class, 'superadminUpdatePlan']);
         $router->post('/api/platform/plans/{id}/toggle-visibility', [ApiSpaController::class, 'superadminTogglePlanVisibility']);
         $router->post('/api/platform/plans/{id}/delete', [ApiSpaController::class, 'superadminDeletePlan']);
+
+        // Promo Codes Management
+        $router->get('/api/platform/promo-codes', [ApiSpaController::class, 'superadminPromoCodes']);
+        $router->post('/api/platform/promo-codes', [ApiSpaController::class, 'superadminCreatePromoCode']);
+        $router->post('/api/platform/promo-codes/{id}/update', [ApiSpaController::class, 'superadminUpdatePromoCode']);
+        $router->post('/api/platform/promo-codes/{id}/toggle', [ApiSpaController::class, 'superadminTogglePromoCode']);
+        $router->post('/api/platform/promo-codes/{id}/delete', [ApiSpaController::class, 'superadminDeletePromoCode']);
+
+        // Affiliates & Partner Commission Management
+        $router->get('/api/platform/affiliates', [ApiSpaController::class, 'superadminAffiliates']);
+        $router->post('/api/platform/affiliates', [ApiSpaController::class, 'superadminCreateAffiliate']);
+        $router->post('/api/platform/affiliates/settings', [ApiSpaController::class, 'superadminSaveAffiliateSettings']);
+        $router->post('/api/platform/affiliates/{id}/update', [ApiSpaController::class, 'superadminUpdateAffiliate']);
+        $router->post('/api/platform/affiliates/{id}/toggle', [ApiSpaController::class, 'superadminToggleAffiliate']);
+        $router->post('/api/platform/affiliates/{id}/reset-password', [ApiSpaController::class, 'superadminResetAffiliatePassword']);
+        $router->post('/api/platform/affiliates/{id}/delete', [ApiSpaController::class, 'superadminDeleteAffiliate']);
+        $router->post('/api/platform/affiliate-commissions/{id}/mark-paid', [ApiSpaController::class, 'superadminMarkAffiliateCommissionPaid']);
+
+        // Sales & Commission Financial Reports
+        $router->get('/api/platform/sales-report', [ApiSpaController::class, 'superadminSalesReport']);
 
         // Payment Gateways
         $router->get('/api/platform/payment-gateways', [ApiSpaController::class, 'superadminPaymentGateways']);

@@ -2,6 +2,8 @@ import React, { useState, useRef } from 'react';
 import { api, resolveMediaUrl } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
 import { showConfirm, showAlert } from '../../utils/swal';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 import {
   Building2,
   User,
@@ -15,7 +17,9 @@ import {
 } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
-  const { user, activeTenant, checkAuth } = useAuthStore();
+  const { user, activeTenant, role, isPlatformAdmin, permissions, checkAuth } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const canManageSettings = perms.can_manage_settings && perms.can_change_password;
 
   // Workspace state
   const [workspaceName, setWorkspaceName] = useState(activeTenant?.name || '');
@@ -184,6 +188,16 @@ export const SettingsPage: React.FC = () => {
       setAvatarUploading(false);
     }
   };
+
+  if (!canManageSettings) {
+    return (
+      <AccessRestrictedCard
+        title="Settings & Password Changes Restricted"
+        description="Only the workspace owner can modify workspace branding, settings, or account passwords."
+        role={role}
+      />
+    );
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-8">

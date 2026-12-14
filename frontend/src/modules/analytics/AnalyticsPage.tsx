@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
 import { UpgradeModal } from '../../components/UpgradeModal';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -27,7 +29,9 @@ ChartJS.register(
 );
 
 export const AnalyticsPage: React.FC = () => {
-  const { features, isPlatformAdmin } = useAuthStore();
+  const { features, isPlatformAdmin, role, permissions } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const canViewAnalytics = perms.can_view_analytics;
   const hasDropoff = Boolean(features?.step_dropoff_analytics || isPlatformAdmin);
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
 
@@ -40,8 +44,12 @@ export const AnalyticsPage: React.FC = () => {
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>('');
 
   useEffect(() => {
-    loadAnalytics();
-  }, [selectedFunnelId]);
+    if (canViewAnalytics) {
+      loadAnalytics();
+    } else {
+      setLoading(false);
+    }
+  }, [selectedFunnelId, canViewAnalytics]);
 
   const loadAnalytics = async () => {
     try {
@@ -177,6 +185,16 @@ export const AnalyticsPage: React.FC = () => {
   );
   const maxOptionCount = Math.max(...activeQuestionOptions.map((o: any) => Number(o.select_count || 0)), 1);
   const totalOptionSelects = activeQuestionOptions.reduce((acc: number, o: any) => acc + Number(o.select_count || 0), 0);
+
+  if (!canViewAnalytics) {
+    return (
+      <AccessRestrictedCard
+        title="Analytics Access Restricted"
+        description="Your current role is scoped to Leads & Submissions only and does not include funnel analytics."
+        role={role}
+      />
+    );
+  }
 
   return (
     <div className="space-y-8">

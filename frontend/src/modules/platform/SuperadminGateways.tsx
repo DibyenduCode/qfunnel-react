@@ -48,7 +48,12 @@ export const SuperadminGateways: React.FC = () => {
   const [manualQrCodeUrl, setManualQrCodeUrl] = useState('');
   const [uploadingQr, setUploadingQr] = useState(false);
   const [qrUploadError, setQrUploadError] = useState<string | null>(null);
+  const [qrImgError, setQrImgError] = useState(false);
   const qrFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setQrImgError(false);
+  }, [manualQrCodeUrl]);
 
   const handleQrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -641,15 +646,21 @@ export const SuperadminGateways: React.FC = () => {
 
               {manualQrCodeUrl ? (
                 <div className="p-4 rounded-xl border border-[#e2e5e9] bg-[#f9fbfc] flex flex-col sm:flex-row items-center gap-4">
-                  <div className="w-28 h-28 bg-white rounded-lg border border-[#e2e5e9] p-1.5 flex items-center justify-center shrink-0">
-                    <img
-                      src={resolveMediaUrl(manualQrCodeUrl)}
-                      alt="Payment QR Code Preview"
-                      className="max-w-full max-h-full object-contain"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
+                  <div className="w-28 h-28 bg-white rounded-lg border border-[#e2e5e9] p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
+                    {!qrImgError ? (
+                      <img
+                        key={manualQrCodeUrl}
+                        src={resolveMediaUrl(manualQrCodeUrl)}
+                        alt="Payment QR Code Preview"
+                        className="max-w-full max-h-full object-contain"
+                        onError={() => setQrImgError(true)}
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-center text-[#991b1b] p-1">
+                        <AlertTriangle className="w-5 h-5 mb-1 opacity-75" />
+                        <span className="text-[10px] font-medium leading-tight">Image failed to load</span>
+                      </div>
+                    )}
                   </div>
                   <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
                     <div>

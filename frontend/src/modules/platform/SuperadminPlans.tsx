@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../api/client';
 import { showConfirm, showAlert } from '../../utils/swal';
+import { OfferCountdownBadge, usePlanOfferState } from '../../components/OfferCountdownBadge';
 import {
   Layers,
   Plus,
@@ -15,7 +17,9 @@ import {
   AlertTriangle,
   Zap,
   Star,
-  X
+  X,
+  Clock,
+  Tag
 } from 'lucide-react';
 
 interface FeatureMeta {
@@ -39,6 +43,25 @@ const formatIntervalLabel = (interval?: string) => {
     default:
       return 'mo';
   }
+};
+
+const toLocalDatetimeInput = (isoOrSql?: string | null): string => {
+  if (!isoOrSql) return '';
+  const normalized = isoOrSql.includes('T') ? isoOrSql : isoOrSql.replace(' ', 'T') + 'Z';
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const PlanCountdownPreview: React.FC<{ plan: any }> = ({ plan }) => {
+  const offer = usePlanOfferState(plan);
+  if (!offer.isOfferActive) return null;
+  return (
+    <div className="pt-1">
+      <OfferCountdownBadge offer={offer} variant="compact" showOfferPriceCallout={false} />
+    </div>
+  );
 };
 
 export const SuperadminPlans: React.FC = () => {
@@ -66,6 +89,28 @@ export const SuperadminPlans: React.FC = () => {
   const [selectedFeatures, setSelectedFeatures] = useState<Record<string, boolean>>({});
   const [isActive, setIsActive] = useState(true);
   const [isVisible, setIsVisible] = useState(true);
+  const [isDefaultFree, setIsDefaultFree] = useState(false);
+
+  // Offer Countdown & Offer Price Fields
+  const [offerPrice, setOfferPrice] = useState<string>('');
+  const [offerExpiresAt, setOfferExpiresAt] = useState<string>('');
+  const [offerLabel, setOfferLabel] = useState<string>('');
+  const [durDays, setDurDays] = useState<number>(0);
+  const [durHours, setDurHours] = useState<number>(24);
+  const [durMinutes, setDurMinutes] = useState<number>(0);
+
+  const applyDurationToExpiresAt = (daysVal: number, hoursVal: number, minutesVal: number) => {
+    const totalMs = ((daysVal * 24 * 60) + (hoursVal * 60) + minutesVal) * 60 * 1000;
+    if (totalMs <= 0) {
+      setOfferExpiresAt('');
+      return;
+    }
+    const target = new Date(Date.now() + totalMs);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    setOfferExpiresAt(
+      `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`
+    );
+  };
 
   useEffect(() => {
     loadPlans();
@@ -105,6 +150,13 @@ export const SuperadminPlans: React.FC = () => {
 
     setIsActive(true);
     setIsVisible(true);
+    setIsDefaultFree(false);
+    setOfferPrice('');
+    setOfferExpiresAt('');
+    setOfferLabel('');
+    setDurDays(0);
+    setDurHours(24);
+    setDurMinutes(0);
     setPlanModalOpen(true);
   };
 
@@ -132,6 +184,13 @@ export const SuperadminPlans: React.FC = () => {
 
     setIsActive(Boolean(p.is_active));
     setIsVisible(Boolean(p.is_visible));
+    setIsDefaultFree(Boolean(p.is_default_free));
+    setOfferPrice(p.offer_price !== null && p.offer_price !== undefined ? String(p.offer_price) : '');
+    setOfferExpiresAt(toLocalDatetimeInput(p.offer_expires_at_iso || p.offer_expires_at));
+    setOfferLabel(p.offer_label || '');
+    setDurDays(0);
+    setDurHours(24);
+    setDurMinutes(0);
     setPlanModalOpen(true);
   };
 
@@ -140,6 +199,11 @@ export const SuperadminPlans: React.FC = () => {
     if (!planName.trim()) return;
     try {
       setActionLoading(true);
+      const parsedOfferPrice = offerPrice.trim() !== '' && Number(offerPrice) > 0 ? Number(offerPrice) : null;
+      const parsedExpiresAtIso = offerExpiresAt.trim() !== '' && !Number.isNaN(new Date(offerExpiresAt).getTime())
+        ? new Date(offerExpiresAt).toISOString()
+        : null;
+
       if (modalMode === 'create') {
         const res = await api.post('/api/platform/plans', {
           name: planName.trim(),
@@ -153,6 +217,10 @@ export const SuperadminPlans: React.FC = () => {
           features: selectedFeatures,
           is_active: isActive ? 1 : 0,
           is_visible: isVisible ? 1 : 0,
+          is_default_free: isDefaultFree ? 1 : 0,
+          offer_price: parsedOfferPrice,
+          offer_expires_at: parsedExpiresAtIso,
+          offer_label: offerLabel.trim() || null,
         });
         setMsg(res.message || `Plan '${planName}' created`);
       } else if (editingPlanId) {
@@ -167,6 +235,10 @@ export const SuperadminPlans: React.FC = () => {
           features: selectedFeatures,
           is_active: isActive ? 1 : 0,
           is_visible: isVisible ? 1 : 0,
+          is_default_free: isDefaultFree ? 1 : 0,
+          offer_price: parsedOfferPrice,
+          offer_expires_at: parsedExpiresAtIso,
+          offer_label: offerLabel.trim() || null,
         });
         setMsg(res.message || `Plan '${planName}' updated`);
       }
@@ -246,6 +318,13 @@ export const SuperadminPlans: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          <Link
+            to="/admin/platform/promo-codes"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#e2e5e9] bg-white text-[#131416] text-xs font-semibold hover:bg-[#f8fafc] transition"
+          >
+            <Tag className="w-3.5 h-3.5 text-[#15803d]" />
+            <span>Promo Codes</span>
+          </Link>
           <button
             type="button"
             onClick={openCreateModal}
@@ -303,9 +382,14 @@ export const SuperadminPlans: React.FC = () => {
               }`}
             >
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <h3 className="text-sm font-bold text-[#131416]">{p.name}</h3>
+                    {Boolean(p.is_default_free) && (
+                      <span className="px-1.5 py-0.5 rounded text-[9px] bg-[#dcfae5] text-[#166534] border border-[#bbf7d0] font-bold">
+                        Lifetime Free Default
+                      </span>
+                    )}
                     {!p.is_active && (
                       <span className="px-1.5 py-0.2 rounded text-[9px] bg-[#fef2f2] text-[#991b1b] font-bold">
                         Inactive
@@ -327,6 +411,8 @@ export const SuperadminPlans: React.FC = () => {
                     <strong>{p.active_subscribers_count || 0}</strong> active subscribers
                   </span>
                 </div>
+
+                <PlanCountdownPreview plan={p} />
               </div>
 
               {/* Limits Summary */}
@@ -661,6 +747,134 @@ export const SuperadminPlans: React.FC = () => {
                 </div>
               </div>
 
+              {/* Limited-Time Offer & Countdown Timer */}
+              <div className="p-4 rounded-xl bg-gradient-to-br from-[#fffbeb] to-white border border-[#fde68a] space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-[#b45309]" />
+                    <span className="text-xs font-bold text-[#92400e]">Limited-Time Offer & Countdown Timer (Optional)</span>
+                  </div>
+                  {offerExpiresAt && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOfferExpiresAt('');
+                      }}
+                      className="px-2 py-0.5 rounded-md text-[10px] font-semibold text-[#991b1b] bg-[#fef2f2] border border-[#fecaca] hover:bg-[#fee2e2]"
+                    >
+                      Clear Timer
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-[#78350f]/85 leading-relaxed">
+                  Shows a live countdown stamp + offer pricing on the plan card. Once the countdown finishes, the offer timer stamp vanishes automatically.
+                </p>
+
+                {/* Quick Presets */}
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#92400e]/80 mr-1">Quick Set:</span>
+                  {[
+                    { label: '5 Min (Test)', d: 0, h: 0, m: 5 },
+                    { label: '1 Hour', d: 0, h: 1, m: 0 },
+                    { label: '6 Hours', d: 0, h: 6, m: 0 },
+                    { label: '24 Hours', d: 0, h: 24, m: 0 },
+                    { label: '48 Hours', d: 0, h: 48, m: 0 },
+                    { label: '7 Days', d: 7, h: 0, m: 0 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setDurDays(preset.d);
+                        setDurHours(preset.h);
+                        setDurMinutes(preset.m);
+                        applyDurationToExpiresAt(preset.d, preset.h, preset.m);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-white border border-[#f59e0b]/40 text-[10px] font-semibold text-[#92400e] hover:bg-[#fef3c7] transition"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Custom Duration Helper */}
+                <div className="grid grid-cols-4 gap-2 items-end">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-[#92400e] mb-1">Days</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={durDays}
+                      onChange={(e) => setDurDays(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#fde68a] text-xs bg-white text-[#131416]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-[#92400e] mb-1">Hours</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={durHours}
+                      onChange={(e) => setDurHours(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#fde68a] text-xs bg-white text-[#131416]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-[#92400e] mb-1">Minutes</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={durMinutes}
+                      onChange={(e) => setDurMinutes(Math.max(0, Number(e.target.value)))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#fde68a] text-xs bg-white text-[#131416]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => applyDurationToExpiresAt(durDays, durHours, durMinutes)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#d97706] hover:bg-[#b45309] text-white text-[11px] font-semibold transition"
+                  >
+                    Set Duration
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#92400e] mb-1">Offer Ends At</label>
+                    <input
+                      type="datetime-local"
+                      value={offerExpiresAt}
+                      onChange={(e) => setOfferExpiresAt(e.target.value)}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-[#fde68a] text-xs text-[#131416] bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#92400e] mb-1">Offer Price (₹, optional)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      placeholder={planPrice > 0 ? `e.g. ${planPrice}` : 'Optional offer price'}
+                      value={offerPrice}
+                      onChange={(e) => setOfferPrice(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl border border-[#fde68a] text-xs text-[#131416] bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#92400e] mb-1">Offer Stamp Label</label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      placeholder="e.g. Limited Offer"
+                      value={offerLabel}
+                      onChange={(e) => setOfferLabel(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl border border-[#fde68a] text-xs text-[#131416] bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Standard Core Capabilities Box */}
               <div className="p-3.5 rounded-xl bg-[#f0fdf4] border border-[#bbf7d0] space-y-1">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#166534]">
@@ -720,6 +934,33 @@ export const SuperadminPlans: React.FC = () => {
                   })}
                 </div>
               </div>
+
+              {/* Default Lifetime-Free Signup Plan Selector (Strictly 1 globally) */}
+              {(() => {
+                const currentDefault = plans.find((pl) => Boolean(pl.is_default_free));
+                const isOnlyCurrentDefault = modalMode === 'edit' && currentDefault?.id === editingPlanId;
+                return (
+                  <div className="p-3.5 rounded-xl bg-[#f0fdf4] border border-[#bbf7d0] space-y-1.5">
+                    <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[#166534]">
+                      <input
+                        type="checkbox"
+                        checked={isDefaultFree}
+                        disabled={isOnlyCurrentDefault}
+                        onChange={(e) => setIsDefaultFree(e.target.checked)}
+                        className="rounded border-[#86efac] text-[#166534] focus:ring-0 disabled:opacity-60"
+                      />
+                      <span>Assign as Default Lifetime-Free Signup Plan (Only 1 plan globally)</span>
+                    </label>
+                    <p className="text-[11px] text-[#15803d] leading-relaxed pl-6">
+                      {isOnlyCurrentDefault
+                        ? 'This plan is currently assigned free for life to all new signups without payment. To switch it, edit another plan and enable this option there.'
+                        : currentDefault
+                        ? `Enabling this will give new signups '${planName || 'this plan'}' free forever and automatically unmark '${currentDefault.name}'.`
+                        : 'New signups automatically receive this plan lifetime-free without requiring payment.'}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* Visibility and Active Toggles */}
               <div className="flex items-center gap-6 pt-2">

@@ -4,10 +4,13 @@ import { api } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
 import { UpgradeModal } from '../../components/UpgradeModal';
 import { ProFeatureTooltip } from '../../components/ProFeatureTooltip';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 import { GitFork, Calculator, ArrowLeft, Plus, Loader2, Sparkles, AlertTriangle } from 'lucide-react';
 
 export const CreateFunnelPage: React.FC = () => {
-  const { features, isPlatformAdmin, limits, refreshLimits } = useAuthStore();
+  const { features, isPlatformAdmin, role, permissions, limits, refreshLimits } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
@@ -70,6 +73,18 @@ export const CreateFunnelPage: React.FC = () => {
       setSubmitting(false);
     }
   };
+
+  if (!perms.can_create_funnel) {
+    return (
+      <AccessRestrictedCard
+        title="Funnel Creation Restricted"
+        description="Your current role has read-only access and cannot create or modify funnels."
+        role={role}
+        backTo="/admin/funnels"
+        backLabel="Back to Funnels"
+      />
+    );
+  }
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">

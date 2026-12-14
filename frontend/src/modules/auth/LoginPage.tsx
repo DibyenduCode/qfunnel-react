@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import { LogIn, AlertCircle, Loader2, Eye, EyeOff } from 'lucide-react';
 import { SeoHelmet } from '../../components/SeoHelmet';
+import { getDefaultWorkspaceHomeRoute } from '../../utils/permissions';
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -12,31 +13,60 @@ export const LoginPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const { user, isPlatformAdmin, isLoading, checkAuth, login } = useAuthStore();
+  const { user, role, permissions, isPlatformAdmin, isAffiliate, isLoading, checkAuth, login } = useAuthStore();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const intendedPlan = (searchParams.get('plan') || '').trim();
 
   // If already authenticated, redirect straight to the appropriate dashboard
   useEffect(() => {
+    if (intendedPlan) {
+      sessionStorage.setItem('qfunnel_intended_plan', intendedPlan);
+    }
+    const targetPlan = intendedPlan || sessionStorage.getItem('qfunnel_intended_plan') || '';
+
     if (user) {
-      if (!user.email_verified_at) {
-        navigate('/verify-email', { replace: true });
+      const homeRoute = getDefaultWorkspaceHomeRoute(role, isPlatformAdmin, permissions);
+      if (isAffiliate) {
+        navigate('/partner/dashboard', { replace: true });
+      } else if (!user.email_verified_at) {
+        navigate(targetPlan ? `/verify-email?plan=${encodeURIComponent(targetPlan)}` : '/verify-email', { replace: true });
       } else {
-        navigate(isPlatformAdmin ? '/admin/platform' : '/admin/dashboard', { replace: true });
+        navigate(
+          isPlatformAdmin
+            ? '/admin/platform'
+            : targetPlan && role !== 'telecaller'
+            ? `/admin/billing?plan=${encodeURIComponent(targetPlan)}`
+            : homeRoute,
+          { replace: true }
+        );
       }
     } else {
       checkAuth().then((isAuthed) => {
         if (isAuthed) {
-          const u = useAuthStore.getState().user;
-          const isSuper = useAuthStore.getState().isPlatformAdmin;
-          if (u && !u.email_verified_at) {
-            navigate('/verify-email', { replace: true });
+          const st = useAuthStore.getState();
+          const u = st.user;
+          const isSuper = st.isPlatformAdmin;
+          const isAff = st.isAffiliate;
+          const homeRoute = getDefaultWorkspaceHomeRoute(st.role, isSuper, st.permissions);
+          if (isAff) {
+            navigate('/partner/dashboard', { replace: true });
+          } else if (u && !u.email_verified_at) {
+            navigate(targetPlan ? `/verify-email?plan=${encodeURIComponent(targetPlan)}` : '/verify-email', { replace: true });
           } else {
-            navigate(isSuper ? '/admin/platform' : '/admin/dashboard', { replace: true });
+            navigate(
+              isSuper
+                ? '/admin/platform'
+                : targetPlan && st.role !== 'telecaller'
+                ? `/admin/billing?plan=${encodeURIComponent(targetPlan)}`
+                : homeRoute,
+              { replace: true }
+            );
           }
         }
       });
     }
-  }, [user, isPlatformAdmin]);
+  }, [user, role, permissions, isPlatformAdmin, isAffiliate, intendedPlan]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -45,14 +75,19 @@ export const LoginPage: React.FC = () => {
 
     try {
       await login(email, password, rememberMe);
-      const u = useAuthStore.getState().user;
-      const isSuper = useAuthStore.getState().isPlatformAdmin;
+      const st = useAuthStore.getState();
+      const u = st.user;
+      const isSuper = st.isPlatformAdmin;
+      const homeRoute = getDefaultWorkspaceHomeRoute(st.role, isSuper, st.permissions);
+      const targetPlan = intendedPlan || sessionStorage.getItem('qfunnel_intended_plan') || '';
       if (u && !u.email_verified_at) {
-        navigate('/verify-email');
+        navigate(targetPlan ? `/verify-email?plan=${encodeURIComponent(targetPlan)}` : '/verify-email');
       } else if (isSuper) {
         navigate('/admin/platform');
+      } else if (targetPlan && st.role !== 'telecaller') {
+        navigate(`/admin/billing?plan=${encodeURIComponent(targetPlan)}`);
       } else {
-        navigate('/admin/dashboard');
+        navigate(homeRoute);
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'Login failed. Please verify credentials.');
@@ -153,7 +188,10 @@ export const LoginPage: React.FC = () => {
       <div className="text-center pt-2">
         <p className="text-xs text-[#5d5f60]">
           Don't have an account?{' '}
-          <Link to="/register" className="text-[#1d5fd6] font-semibold hover:underline">
+          <Link
+            to={intendedPlan ? `/register?plan=${encodeURIComponent(intendedPlan)}` : '/register'}
+            className="text-[#1d5fd6] font-semibold hover:underline"
+          >
             Start free trial
           </Link>
         </p>

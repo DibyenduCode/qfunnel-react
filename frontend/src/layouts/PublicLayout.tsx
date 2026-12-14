@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '../store/authStore';
 import { BrandLogo } from '../components/BrandLogo';
 import { api } from '../api/client';
@@ -25,33 +26,18 @@ interface PublishedLegalPage {
 }
 
 export const PublicLayout: React.FC = () => {
-  const { user, isPlatformAdmin, checkAuth } = useAuthStore();
+  const { user, isPlatformAdmin } = useAuthStore();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('');
-  const [legalPages, setLegalPages] = useState<PublishedLegalPage[]>([]);
 
-  useEffect(() => {
-    if (!user) {
-      checkAuth().catch(() => {});
-    }
-  }, [user]);
-
-  useEffect(() => {
-    let isMounted = true;
-    api.get('/api/public/legal-pages')
-      .then((res: any) => {
-        if (isMounted && res?.pages && Array.isArray(res.pages)) {
-          setLegalPages(res.pages);
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const { data: legalData } = useQuery({
+    queryKey: ['public-legal-pages'],
+    queryFn: () => api.get('/api/public/legal-pages'),
+    staleTime: 5 * 60 * 1000,
+  });
+  const legalPages: PublishedLegalPage[] = Array.isArray(legalData?.pages) ? legalData.pages : [];
 
   const getPageUrl = (slug: string) => {
     if (slug === 'about') return '/about';

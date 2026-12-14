@@ -151,13 +151,15 @@ class UsageLimitService
             [$tenantId]
         );
 
+        $fallbackPlan = SubscriptionService::getDefaultFreePlan();
+        $fallbackLimits = $fallbackPlan ? (json_decode($fallbackPlan['limits_json'] ?? '{}', true) ?: []) : [];
         $limits = [
-            'max_funnels' => 5,
-            'max_submissions_per_month' => 1000,
-            'max_team_members' => 3,
-            'plan_name' => 'Starter Trial',
-            'plan_slug' => 'starter',
-            'status' => 'trial',
+            'max_funnels' => (int)($fallbackLimits['max_funnels'] ?? 1),
+            'max_submissions_per_month' => (int)($fallbackLimits['max_submissions_per_month'] ?? 100),
+            'max_team_members' => (int)($fallbackLimits['max_team_members'] ?? 1),
+            'plan_name' => $fallbackPlan['name'] ?? 'Free',
+            'plan_slug' => $fallbackPlan['slug'] ?? 'free',
+            'status' => 'active',
         ];
 
         if ($sub) {
@@ -177,6 +179,11 @@ class UsageLimitService
         $limits['current_team_members'] = (int) Database::fetchColumn(
             "SELECT COUNT(*) FROM tenant_memberships WHERE tenant_id = ?", 
             [$tenantId]
+        );
+        $firstDayOfMonth = date('Y-m-01 00:00:00');
+        $limits['current_submissions_this_month'] = (int) Database::fetchColumn(
+            "SELECT COUNT(*) FROM quiz_sessions WHERE tenant_id = ? AND started_at >= ?",
+            [$tenantId, $firstDayOfMonth]
         );
 
         return $limits;

@@ -9,7 +9,7 @@ use RuntimeException;
 
 class AuthService
 {
-    public static function attempt(string $email, string $password): array
+    public static function attempt(string $email, string $password, string $portal = 'standard'): array
     {
         $email = trim(strtolower($email));
         $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
@@ -58,6 +58,25 @@ class AuthService
             return ['success' => false, 'error' => 'Invalid email or password.'];
         }
 
+        // Strict Portal Isolation: Partners must sign in ONLY via /partner/login, never normal /login
+        $isAffiliate = !empty($user['is_affiliate']);
+        if ($portal === 'affiliate') {
+            if (!$isAffiliate) {
+                return ['success' => false, 'error' => 'This portal is exclusively for Affiliate Members. Please use the standard login page.'];
+            }
+            $aff = Database::fetchOne("SELECT id, status FROM affiliates WHERE user_id = ? LIMIT 1", [(int)$user['id']]);
+            if (!$aff) {
+                return ['success' => false, 'error' => 'Affiliate profile not found. Contact administrator.'];
+            }
+            if ($aff['status'] !== 'active') {
+                return ['success' => false, 'error' => 'Your affiliate partner account is currently paused.'];
+            }
+        } else {
+            if ($isAffiliate) {
+                return ['success' => false, 'error' => 'Partner members must sign in through the dedicated Partner Login portal (/partner/login).'];
+            }
+        }
+
         // Login success: clear failed attempts
         try {
             Database::execute("DELETE FROM login_attempts WHERE ip_address = ? OR email = ?", [$ip, $email]);
@@ -96,7 +115,7 @@ class AuthService
         }
     }
 
-    public static function register(string $name, string $email, string $password, string $workspaceName, bool $autoVerify = false): array
+    public static function register(string $name, string $email, string $password, string $workspaceName, bool $autoVerify = false, ?string $referralCode = null): array
     {
         $name = trim($name);
         $email = trim(strtolower($email));
@@ -134,11 +153,11 @@ class AuthService
 
         $passwordHash = password_hash($password, PASSWORD_DEFAULT);
 
-        return Database::transaction(function () use ($name, $email, $passwordHash, $workspaceName, $slug, $autoVerify) {
+        return Database::transaction(function () use ($name, $email, $passwordHash, $workspaceName, $slug, $autoVerify, $referralCode) {
             // 1. Create User
             $verifiedAt = $autoVerify ? date('Y-m-d H:i:s') : null;
             Database::execute(
-                "INSERT INTO users (name, email, password_hash, is_platform_admin, status, email_verified_at) VALUES (?, ?, ?, 0, 'active', ?)",
+                "INSERT INTO users (name, email, password_hash, is_platform_admin, is_affiliate, status, email_verified_at) VALUES (?, ?, ?, 0, 0, 'active', ?)",
                 [$name, $email, $passwordHash, $verifiedAt]
             );
             $userId = (int) Database::lastInsertId();
@@ -150,18 +169,29 @@ class AuthService
             );
             $tenantId = (int) Database::lastInsertId();
 
+            // 2b. Persist affiliate referral attribution if visitor signed up via ?ref= link
+            if ($referralCode !== null && trim($referralCode) !== '') {
+                try {
+                    AffiliateService::attachReferralToTenant($tenantId, $referralCode);
+                } catch (\Throwable $e) {
+                    Logger::error("Failed to attach affiliate referral during registration: " . $e->getMessage());
+                }
+            }
+
             // 3. Create Tenant Membership (Owner)
             Database::execute(
                 "INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (?, ?, 'owner')",
                 [$tenantId, $userId]
             );
 
-            // 4. Assign Starter Plan
-            $starterPlan = Database::fetchOne("SELECT id FROM plans WHERE slug = 'starter'");
-            if ($starterPlan) {
+            // 4. Assign the single global Default Lifetime-Free Signup Plan (no payment required)
+            $defaultFreePlan = SubscriptionService::getDefaultFreePlan();
+            if ($defaultFreePlan) {
                 Database::execute(
-                    "INSERT INTO tenant_subscriptions (tenant_id, plan_id, status, starts_at, ends_at) VALUES (?, ?, 'trial', NOW(), DATE_ADD(NOW(), INTERVAL 14 DAY))",
-                    [$tenantId, $starterPlan['id']]
+                    "INSERT INTO tenant_subscriptions
+                     (tenant_id, plan_id, status, billing_interval, starts_at, current_period_start, ends_at, current_period_end, amount, currency, provider, provider_subscription_id)
+                     VALUES (?, ?, 'active', 'lifetime', NOW(), NOW(), '2099-12-31 23:59:59', '2099-12-31 23:59:59', 0.00, 'INR', 'default_free', ?)",
+                    [$tenantId, $defaultFreePlan['id'], 'free_signup_' . $tenantId]
                 );
             }
 
@@ -172,6 +202,7 @@ class AuthService
                 'name' => $name,
                 'email' => $email,
                 'is_platform_admin' => 0,
+                'is_affiliate' => 0,
                 'status' => 'active',
                 'email_verified_at' => $verifiedAt,
             ];

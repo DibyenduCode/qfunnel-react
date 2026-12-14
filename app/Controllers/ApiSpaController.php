@@ -9,6 +9,7 @@ use App\Core\Response;
 use App\Core\Session;
 use App\Core\Database;
 use App\Core\Env;
+use App\Core\Logger;
 use App\Services\AuthService;
 use App\Services\TenantContextService;
 use App\Services\AuthorizationService;
@@ -20,6 +21,8 @@ use App\Services\LeadStageService;
 use App\Services\AnalyticsService;
 use App\Services\UsageLimitService;
 use App\Services\SubscriptionService;
+use App\Services\PromoCodeService;
+use App\Services\AffiliateService;
 use App\Services\PlatformSettingService;
 use App\Services\AuditLogService;
 use App\Services\WebhookService;
@@ -28,6 +31,9 @@ use App\Services\SupportTicketService;
 use App\Services\MailService;
 use App\Services\EmailVerificationService;
 use App\Services\CashfreeService;
+use App\Services\StripeService;
+use App\Services\RazorpayService;
+use App\Services\PayPalService;
 use App\Services\RateLimiterService;
 use App\Services\FunnelGraphService;
 use App\Services\QuizEngineService;
@@ -35,6 +41,28 @@ use App\Services\TemplateService;
 
 class ApiSpaController
 {
+    private function buildPermissionsPayload(?string $role): array
+    {
+        return [
+            'can_manage_workspace' => AuthorizationService::canManageWorkspace($role),
+            'can_manage_team' => AuthorizationService::canManageTeam($role),
+            'can_manage_settings' => AuthorizationService::canManageSettings($role),
+            'can_manage_billing' => AuthorizationService::canManageWorkspace($role),
+            'can_change_password' => AuthorizationService::canManageSettings($role),
+            'can_view_dashboard' => AuthorizationService::canViewDashboard($role),
+            'can_view_funnels' => AuthorizationService::canViewFunnels($role),
+            'can_view_templates' => AuthorizationService::canViewTemplates($role),
+            'can_create_funnel' => AuthorizationService::canCreateFunnel($role),
+            'can_edit_funnel' => AuthorizationService::canEditFunnel($role),
+            'can_publish_funnel' => AuthorizationService::canPublishFunnel($role),
+            'can_delete_funnel' => AuthorizationService::canDeleteFunnel($role),
+            'can_view_submissions' => AuthorizationService::canViewSubmissions($role),
+            'can_edit_submissions' => AuthorizationService::canEditSubmissions($role),
+            'can_export_submissions' => AuthorizationService::canExportSubmissions($role),
+            'can_view_analytics' => AuthorizationService::canViewAnalytics($role),
+        ];
+    }
+
     // ==========================================
     // AUTHENTICATION & SESSION
     // ==========================================
@@ -51,7 +79,7 @@ class ApiSpaController
         $email = trim((string)$request->input('email', ''));
         $password = (string)$request->input('password', '');
 
-        $result = AuthService::attempt($email, $password);
+        $result = AuthService::attempt($email, $password, 'standard');
 
         if (!$result['success']) {
             return Response::error($result['error'] ?? 'Invalid credentials.', 'AUTH_FAILED', null, 401);
@@ -68,9 +96,11 @@ class ApiSpaController
         $userTenants = TenantContextService::getUserTenants((int)$user['id']);
 
         return Response::success([
+            'authenticated' => true,
             'user' => $user,
             'active_tenant' => $tenant,
             'role' => $role,
+            'permissions' => $this->buildPermissionsPayload($role),
             'user_tenants' => $userTenants,
             'csrf_token' => csrf_token(),
         ], "Login successful.");
@@ -87,8 +117,9 @@ class ApiSpaController
         $email = trim((string)$request->input('email', ''));
         $password = (string)$request->input('password', '');
         $workspace = trim((string)$request->input('workspace', ''));
+        $referralCode = trim((string)$request->input('referral_code', $_COOKIE['qfunnel_ref_code'] ?? ''));
 
-        $result = AuthService::register($name, $email, $password, $workspace);
+        $result = AuthService::register($name, $email, $password, $workspace, false, $referralCode !== '' ? $referralCode : null);
 
         if (!$result['success']) {
             return Response::error($result['error'] ?? 'Registration failed.', 'REGISTER_FAILED', null, 400);
@@ -102,6 +133,7 @@ class ApiSpaController
         $userTenants = TenantContextService::getUserTenants((int)$user['id']);
 
         return Response::success([
+            'authenticated' => true,
             'user' => $user,
             'active_tenant' => $tenant,
             'role' => $role,
@@ -168,16 +200,29 @@ class ApiSpaController
     {
         $user = current_user();
         if (!$user) {
-            return Response::error("Unauthenticated.", "UNAUTHENTICATED", null, 401);
+            return Response::success([
+                'authenticated' => false,
+                'user' => null,
+                'active_tenant' => null,
+                'role' => null,
+                'user_tenants' => [],
+                'limits' => null,
+                'features' => null,
+                'is_platform_admin' => false,
+                'is_affiliate' => false,
+                'affiliate_profile' => null,
+                'csrf_token' => csrf_token(),
+            ]);
         }
 
-        // Keep user fresh in session with avatar_url
-        $freshUser = Database::fetchOne("SELECT id, name, email, avatar_url, is_platform_admin, status, email_verified_at, created_at FROM users WHERE id = ?", [(int)$user['id']]);
+        // Keep user fresh in session with avatar_url & affiliate role
+        $freshUser = Database::fetchOne("SELECT id, name, email, avatar_url, is_platform_admin, is_affiliate, status, email_verified_at, created_at FROM users WHERE id = ?", [(int)$user['id']]);
         if ($freshUser) {
             $user = array_merge($user, $freshUser);
             Session::set('user', $user);
         }
 
+        $isAffiliate = !empty($user['is_affiliate']);
         $tenant = TenantContextService::getActiveTenant();
         $role = TenantContextService::getCurrentRole();
         $userTenants = TenantContextService::getUserTenants((int)$user['id']);
@@ -190,13 +235,17 @@ class ApiSpaController
         }
 
         return Response::success([
+            'authenticated' => true,
             'user' => $user,
             'active_tenant' => $tenant,
             'role' => $role,
+            'permissions' => $this->buildPermissionsPayload($role),
             'user_tenants' => $userTenants,
             'limits' => $limits,
             'features' => $features,
             'is_platform_admin' => !empty($user['is_platform_admin']),
+            'is_affiliate' => $isAffiliate,
+            'affiliate_profile' => $isAffiliate ? AffiliateService::getAffiliateByUserId((int)$user['id']) : null,
             'csrf_token' => csrf_token(),
         ]);
     }
@@ -221,6 +270,7 @@ class ApiSpaController
         return Response::success([
             'active_tenant' => $tenant,
             'role' => $role,
+            'permissions' => $this->buildPermissionsPayload($role),
         ], "Switched workspace successfully.");
     }
 
@@ -237,6 +287,10 @@ class ApiSpaController
 
     public function dashboard(Request $request): Response
     {
+        if (!AuthorizationService::canViewDashboard()) {
+            return Response::error("Permission denied to view dashboard.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         if (!$tenantId) {
             return Response::error("No active workspace.", "NO_TENANT", null, 400);
@@ -255,6 +309,10 @@ class ApiSpaController
 
     public function analytics(Request $request): Response
     {
+        if (!AuthorizationService::canViewAnalytics()) {
+            return Response::error("Permission denied to view analytics.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $funnels = FunnelService::listFunnels($tenantId);
         $funnelList = isset($funnels['items']) ? $funnels['items'] : (isset($funnels['data']) ? $funnels['data'] : (is_array($funnels) ? $funnels : []));
@@ -278,6 +336,10 @@ class ApiSpaController
 
     public function funnels(Request $request): Response
     {
+        if (!AuthorizationService::canViewFunnels()) {
+            return Response::error("Permission denied to view funnels.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $search = $request->query('search');
         $status = $request->query('status');
@@ -301,6 +363,10 @@ class ApiSpaController
 
     public function getFunnel(Request $request, string $id): Response
     {
+        if (!AuthorizationService::canViewFunnels()) {
+            return Response::error("Permission denied to view funnel details.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $funnel = FunnelService::getFunnel($tenantId, (int)$id);
 
@@ -610,6 +676,10 @@ class ApiSpaController
 
     public function uploadGeneralMedia(Request $request): Response
     {
+        if (!AuthorizationService::canEditFunnel()) {
+            return Response::error("Permission denied to upload media.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
 
         try {
@@ -752,6 +822,10 @@ class ApiSpaController
 
     public function getFunnelGraph(Request $request, string $id): Response
     {
+        if (!AuthorizationService::canViewFunnels()) {
+            return Response::error("Permission denied to view funnel flow.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
 
         try {
@@ -782,6 +856,10 @@ class ApiSpaController
 
     public function validateFunnelGraph(Request $request, string $id): Response
     {
+        if (!AuthorizationService::canViewFunnels()) {
+            return Response::error("Permission denied.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
 
         try {
@@ -842,6 +920,10 @@ class ApiSpaController
 
     public function submissions(Request $request): Response
     {
+        if (!AuthorizationService::canViewSubmissions()) {
+            return Response::error("Permission denied to view leads.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
 
         $filters = [
@@ -877,6 +959,10 @@ class ApiSpaController
 
     public function submissionDetail(Request $request, string $id): Response
     {
+        if (!AuthorizationService::canViewSubmissions()) {
+            return Response::error("Permission denied to view lead details.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $detail = SubmissionService::getSubmissionDetail($tenantId, (int)$id);
 
@@ -894,6 +980,10 @@ class ApiSpaController
 
     public function updateSubmissionStatus(Request $request, string $id): Response
     {
+        if (!AuthorizationService::canEditSubmissions()) {
+            return Response::error("Permission denied: Read-only access cannot modify lead status.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $leadStatus = (string)$request->input('lead_status');
 
@@ -907,6 +997,10 @@ class ApiSpaController
 
     public function bulkSubmissionsAction(Request $request): Response
     {
+        if (!AuthorizationService::canEditSubmissions()) {
+            return Response::error("Permission denied: Read-only access cannot modify leads.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $action = (string)$request->input('action');
         $sessionIds = (array)$request->input('session_ids', []);
@@ -975,6 +1069,10 @@ class ApiSpaController
 
     public function listLeadStages(Request $request): Response
     {
+        if (!AuthorizationService::canViewSubmissions()) {
+            return Response::error("Permission denied.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $stages = LeadStageService::getStagesForTenant($tenantId);
         return Response::success($stages);
@@ -1015,6 +1113,10 @@ class ApiSpaController
 
     public function team(Request $request): Response
     {
+        if (!AuthorizationService::canManageTeam()) {
+            return Response::error("Permission denied: Only workspace owners can view team settings.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $members = Database::query(
             "SELECT tm.id as membership_id, tm.role, tm.created_at, u.id as user_id, u.name, u.email, u.status, u.last_login_at 
@@ -1038,7 +1140,7 @@ class ApiSpaController
     public function inviteTeamMember(Request $request): Response
     {
         if (!AuthorizationService::canManageTeam()) {
-            return Response::error("Permission denied: Only workspace owners and admins can invite team members.", "FORBIDDEN", null, 403);
+            return Response::error("Permission denied: Only workspace owners can invite team members.", "FORBIDDEN", null, 403);
         }
 
         $tenantId = TenantContextService::getActiveTenantId();
@@ -1054,6 +1156,10 @@ class ApiSpaController
         $name = trim((string)$request->input('name', ''));
         $role = (string)$request->input('role', 'editor');
         $rawPassword = trim((string)$request->input('password', ''));
+
+        if (!in_array($role, ['admin', 'editor', 'analyst', 'telecaller'], true)) {
+            return Response::error("Invalid role.", "INVALID_ROLE", null, 400);
+        }
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return Response::error("Invalid email address.", "VALIDATION_FAILED", null, 400);
@@ -1077,18 +1183,44 @@ class ApiSpaController
         $isNewUser = false;
         // Check if user exists
         $user = Database::fetchOne("SELECT * FROM users WHERE email = ?", [$email]);
-        if (!$user) {
-            $isNewUser = true;
-            $passwordHash = password_hash($rawPassword, PASSWORD_DEFAULT);
-            $displayName = $name ?: explode('@', $email)[0];
-            Database::execute(
-                "INSERT INTO users (name, email, password_hash, status, email_verified_at) VALUES (?, ?, ?, 'active', NOW())",
-                [$displayName, $email, $passwordHash]
+        if ($user) {
+            $existing = Database::fetchOne(
+                "SELECT id FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?",
+                [$tenantId, (int)$user['id']]
             );
-            $userId = (int)Database::lastInsertId();
+            if ($existing) {
+                return Response::error("User is already a member of this workspace.", "ALREADY_MEMBER", null, 400);
+            }
+        }
 
-            // Send invitation email with credentials via configured Super Admin SMTP
-            try {
+        $resultData = Database::transaction(function () use ($user, $email, $name, $rawPassword, $tenantId, $role, &$isNewUser) {
+            if (!$user) {
+                $isNewUser = true;
+                $passwordHash = password_hash($rawPassword, PASSWORD_DEFAULT);
+                $displayName = $name ?: explode('@', $email)[0];
+                Database::execute(
+                    "INSERT INTO users (name, email, password_hash, status, email_verified_at) VALUES (?, ?, ?, 'active', NOW())",
+                    [$displayName, $email, $passwordHash]
+                );
+                $userId = (int)Database::lastInsertId();
+            } else {
+                $userId = (int)$user['id'];
+                $displayName = $user['name'] ?: ($name ?: explode('@', $email)[0]);
+            }
+
+            Database::execute(
+                "INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (?, ?, ?)",
+                [$tenantId, $userId, $role]
+            );
+
+            return ['user_id' => $userId, 'display_name' => $displayName];
+        });
+
+        $displayName = $resultData['display_name'];
+
+        // Send invitation / access notification email via configured Super Admin SMTP
+        try {
+            if ($isNewUser) {
                 $mailRes = MailService::sendTemplate('team_invitation', $email, $displayName, [
                     'workspace_name' => $workspaceName,
                     'role' => ucfirst($role),
@@ -1101,15 +1233,7 @@ class ApiSpaController
                 } else {
                     Logger::warning("Team invitation email to {$email} returned: " . ($mailRes['message'] ?? ''));
                 }
-            } catch (\Throwable $e) {
-                Logger::error("Failed to send team invitation email to {$email}: " . $e->getMessage());
-            }
-        } else {
-            $userId = (int)$user['id'];
-            $displayName = $user['name'] ?: ($name ?: explode('@', $email)[0]);
-
-            // Send existing user notification email via configured Super Admin SMTP
-            try {
+            } else {
                 $mailRes = MailService::sendTemplate('team_member_added', $email, $displayName, [
                     'workspace_name' => $workspaceName,
                     'role' => ucfirst($role),
@@ -1121,21 +1245,10 @@ class ApiSpaController
                 } else {
                     Logger::warning("Team access email to {$email} returned: " . ($mailRes['message'] ?? ''));
                 }
-            } catch (\Throwable $e) {
-                Logger::error("Failed to send team access email to {$email}: " . $e->getMessage());
             }
+        } catch (\Throwable $e) {
+            Logger::error("Failed to send team email to {$email}: " . $e->getMessage());
         }
-
-        // Check existing membership
-        $existing = Database::fetchOne("SELECT id FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?", [$tenantId, $userId]);
-        if ($existing) {
-            return Response::error("User is already a member of this workspace.", "ALREADY_MEMBER", null, 400);
-        }
-
-        Database::execute(
-            "INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (?, ?, ?)",
-            [$tenantId, $userId, $role]
-        );
 
         return Response::success([
             'is_new_user' => $isNewUser,
@@ -1151,19 +1264,28 @@ class ApiSpaController
     public function updateTeamMember(Request $request, string $id): Response
     {
         if (!AuthorizationService::canManageTeam()) {
-            return Response::error("Permission denied: Only workspace owners and admins can update team members.", "FORBIDDEN", null, 403);
+            return Response::error("Permission denied: Only workspace owners can update team members.", "FORBIDDEN", null, 403);
         }
 
         $tenantId = TenantContextService::getActiveTenantId();
         $role = (string)$request->input('role');
 
-        if (!in_array($role, ['owner', 'admin', 'editor', 'analyst'], true)) {
+        if (!in_array($role, ['owner', 'admin', 'editor', 'analyst', 'telecaller'], true)) {
             return Response::error("Invalid role.", "INVALID_ROLE", null, 400);
         }
 
+        $target = Database::fetchOne("SELECT role, user_id FROM tenant_memberships WHERE id = ? AND tenant_id = ?", [(int)$id, $tenantId]);
+        if (!$target) {
+            return Response::error("Member not found in this workspace.", "NOT_FOUND", null, 404);
+        }
+
         $currentRole = TenantContextService::getCurrentRole();
-        if ($role === 'owner' && $currentRole !== 'owner' && !AuthorizationService::isPlatformAdmin()) {
-            return Response::error("Only the workspace owner can transfer ownership.", "FORBIDDEN", null, 403);
+        $currentUserId = (int)(current_user()['id'] ?? 0);
+        if (($role === 'owner' || $target['role'] === 'owner') && $currentRole !== 'owner' && !AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Only the workspace owner can modify ownership.", "FORBIDDEN", null, 403);
+        }
+        if ((int)$target['user_id'] === $currentUserId && !AuthorizationService::isPlatformAdmin()) {
+            return Response::error("You cannot change your own workspace role.", "ACTION_NOT_ALLOWED", null, 400);
         }
 
         Database::execute("UPDATE tenant_memberships SET role = ? WHERE id = ? AND tenant_id = ?", [$role, (int)$id, $tenantId]);
@@ -1173,7 +1295,7 @@ class ApiSpaController
     public function removeTeamMember(Request $request, string $id): Response
     {
         if (!AuthorizationService::canManageTeam()) {
-            return Response::error("Permission denied: Only workspace owners and admins can remove team members.", "FORBIDDEN", null, 403);
+            return Response::error("Permission denied: Only workspace owners can remove team members.", "FORBIDDEN", null, 403);
         }
 
         $tenantId = TenantContextService::getActiveTenantId();
@@ -1184,6 +1306,9 @@ class ApiSpaController
 
         if ($target['role'] === 'owner' && !AuthorizationService::isPlatformAdmin()) {
             return Response::error("The workspace owner cannot be removed.", "ACTION_NOT_ALLOWED", null, 400);
+        }
+        if ((int)$target['user_id'] === (int)(current_user()['id'] ?? 0) && !AuthorizationService::isPlatformAdmin()) {
+            return Response::error("You cannot remove yourself from the workspace.", "ACTION_NOT_ALLOWED", null, 400);
         }
 
         Database::execute("DELETE FROM tenant_memberships WHERE id = ? AND tenant_id = ?", [(int)$id, $tenantId]);
@@ -1196,6 +1321,10 @@ class ApiSpaController
 
     public function webhooks(Request $request): Response
     {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Permission denied: Workspace management privileges required.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $endpoints = Database::query(
             "SELECT * FROM webhook_endpoints WHERE tenant_id = ? ORDER BY id DESC",
@@ -1205,7 +1334,7 @@ class ApiSpaController
         $recentDeliveries = Database::query(
             "SELECT wd.*, we.target_url 
              FROM webhook_deliveries wd
-             JOIN webhook_endpoints we ON wd.webhook_endpoint_id = we.id
+             JOIN webhook_endpoints we ON wd.webhook_id = we.id
              WHERE we.tenant_id = ?
              ORDER BY wd.id DESC LIMIT 20",
             [$tenantId]
@@ -1267,6 +1396,10 @@ class ApiSpaController
 
     public function billing(Request $request): Response
     {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Permission denied: Only workspace owners and admins can access billing.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         $tenant = TenantContextService::getActiveTenant();
 
@@ -1279,9 +1412,11 @@ class ApiSpaController
             "SELECT * FROM plans WHERE is_active = 1 AND (is_visible = 1 OR id = ?) ORDER BY price ASC, id ASC",
             [$currentPlanId]
         );
+        $plans = SubscriptionService::enrichPlansOfferFields($plans);
         $featureCatalog = UsageLimitService::getFeatureCatalog();
-        $gateways = PlatformSettingService::getPaymentGateways();
+        $gateways = PlatformSettingService::getPublicPaymentGateways();
         $invoices = SubscriptionService::getInvoices($tenantId);
+        $upgradeRequests = SubscriptionService::getTenantUpgradeRequests($tenantId);
 
         return Response::success([
             'tenant' => $tenant,
@@ -1292,8 +1427,34 @@ class ApiSpaController
             'feature_catalog' => $featureCatalog,
             'gateways' => $gateways,
             'invoices' => $invoices,
+            'upgrade_requests' => $upgradeRequests,
             'can_manage_billing' => in_array(TenantContextService::getCurrentRole(), ['owner', 'admin'], true) || AuthorizationService::isPlatformAdmin(),
         ]);
+    }
+
+    public function validatePromoCode(Request $request): Response
+    {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+
+        $planId = (int)$request->input('plan_id');
+        $code = trim((string)$request->input('code', ''));
+        if ($planId <= 0 || $code === '') {
+            return Response::error("Plan ID and Promo Code are required.", "VALIDATION_FAILED", null, 400);
+        }
+
+        try {
+            $plan = SubscriptionService::validateUpgradeTarget($tenantId, $planId);
+            $promoQuote = PromoCodeService::validateAndCalculate($code, $plan, $tenantId);
+            return Response::success(['promo' => $promoQuote], "Promo code '{$promoQuote['code']}' applied!");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "PROMO_INVALID", null, 400);
+        }
     }
 
     public function upgradePlan(Request $request): Response
@@ -1339,7 +1500,26 @@ class ApiSpaController
             }
         }
 
-        $targetPrice = (float)$targetPlan['price'];
+        $targetPrice = SubscriptionService::getEffectivePlanPrice($targetPlan);
+        $promoCodeInput = trim((string)$request->input('promo_code', ''));
+        $promoQuote = null;
+        if ($promoCodeInput !== '') {
+            try {
+                $promoQuote = PromoCodeService::validateAndCalculate($promoCodeInput, $targetPlan, $tenantId);
+                $targetPrice = (float)$promoQuote['final_amount'];
+            } catch (\Throwable $e) {
+                return Response::error($e->getMessage(), "PROMO_INVALID", null, 400);
+            }
+        }
+
+        if ($targetPrice > 0) {
+            return Response::error(
+                "Paid plans require verified online gateway payment or Super Admin approval of a manual payment confirmation.",
+                "PAYMENT_REQUIRED",
+                null,
+                402
+            );
+        }
 
         if ($existingSub && !empty($existingSub['plan_id'])) {
             $isTenantSuspended = false;
@@ -1352,7 +1532,7 @@ class ApiSpaController
                 return Response::error("You are already active on the '{$targetPlan['name']}' plan. You can only upgrade to a higher tier plan.", "PLAN_ALREADY_ACTIVE", null, 400);
             }
 
-            if ($targetPrice < $currentPlanPrice) {
+            if (!$promoQuote && $targetPrice < $currentPlanPrice) {
                 return Response::error("Downgrading to a lower tier plan is not permitted. You can only upgrade to a higher tier plan.", "DOWNGRADE_NOT_PERMITTED", null, 400);
             }
         }
@@ -1363,13 +1543,13 @@ class ApiSpaController
             $amount = $price;
             $currentPeriodEnd = '2099-12-31 23:59:59';
         } elseif ($interval === 'yearly') {
-            $amount = $price * 12 * 0.85; // 15% discount for annual billing
+            $amount = $promoQuote ? $price : ($price * 12 * 0.85);
             $currentPeriodEnd = date('Y-m-d H:i:s', strtotime('+1 year'));
         } elseif ($interval === 'semi_annual') {
-            $amount = $price * 6 * 0.90;
+            $amount = $promoQuote ? $price : ($price * 6 * 0.90);
             $currentPeriodEnd = date('Y-m-d H:i:s', strtotime('+6 months'));
         } elseif ($interval === 'quarterly') {
-            $amount = $price * 3 * 0.95;
+            $amount = $promoQuote ? $price : ($price * 3 * 0.95);
             $currentPeriodEnd = date('Y-m-d H:i:s', strtotime('+3 months'));
         } else {
             $amount = $price;
@@ -1380,21 +1560,26 @@ class ApiSpaController
             $invoiceNumber = 'INV-' . date('Y') . '-' . str_pad((string)$tenantId, 4, '0', STR_PAD_LEFT) . '-' . strtoupper(bin2hex(random_bytes(2)));
             $periodStart = date('Y-m-d');
             $periodEnd = date('Y-m-d', strtotime($currentPeriodEnd));
+            $promoCodeStr = $promoQuote ? (string)$promoQuote['code'] : null;
+            $discountAmount = $promoQuote ? (float)$promoQuote['discount_amount'] : 0.00;
+            $effectiveMethod = $promoQuote ? 'promo_code' : $paymentMethod;
 
             Database::execute(
                 "INSERT INTO tenant_invoices 
-                 (tenant_id, invoice_number, amount, currency, status, billing_interval, period_start, period_end, payment_method, transaction_reference, notes, paid_at)
-                 VALUES (?, ?, ?, 'INR', 'paid', ?, ?, ?, ?, ?, ?, NOW())",
+                 (tenant_id, invoice_number, amount, currency, promo_code, discount_amount, status, billing_interval, period_start, period_end, payment_method, transaction_reference, notes, paid_at)
+                 VALUES (?, ?, ?, 'INR', ?, ?, 'paid', ?, ?, ?, ?, ?, ?, NOW())",
                 [
                     $tenantId,
                     $invoiceNumber,
                     $amount,
+                    $promoCodeStr,
+                    $discountAmount,
                     $interval,
                     $periodStart,
                     $periodEnd,
-                    $paymentMethod,
-                    $txnRef ?: 'Self-Service Customer Upgrade',
-                    "Upgraded to {$targetPlan['name']} plan by {$user['name']} ({$user['email']})"
+                    $effectiveMethod,
+                    $txnRef ?: ($promoQuote ? "Promo: {$promoCodeStr}" : 'Self-Service Customer Upgrade'),
+                    "Upgraded to {$targetPlan['name']} plan by {$user['name']} ({$user['email']})" . ($promoQuote ? " using promo {$promoCodeStr}" : '')
                 ]
             );
 
@@ -1426,10 +1611,25 @@ class ApiSpaController
                 SubscriptionService::unsuspendWorkspace($tenantId, $currentPeriodEnd, (int)$user['id']);
             }
 
+            if ($promoQuote) {
+                PromoCodeService::recordRedemption(
+                    (int)$promoQuote['promo_code_id'],
+                    $tenantId,
+                    (int)$user['id'],
+                    $planId,
+                    (float)$promoQuote['original_amount'],
+                    (float)$promoQuote['discount_amount'],
+                    (float)$amount,
+                    'promo_code',
+                    $invoiceNumber
+                );
+            }
+
             AuditLogService::log($tenantId, (int)$user['id'], 'upgrade_subscription_plan', 'tenant_subscription', $planId, [
                 'plan_name' => $targetPlan['name'],
                 'interval' => $interval,
                 'amount' => $amount,
+                'promo_code' => $promoQuote ? $promoQuote['code'] : null,
                 'invoice_number' => $invoiceNumber
             ]);
 
@@ -1456,15 +1656,35 @@ class ApiSpaController
             return Response::error("Authentication required.", "UNAUTHENTICATED", null, 401);
         }
 
-        $planId = (int)$request->input('plan_id');
-        $plan = Database::fetchOne("SELECT * FROM plans WHERE id = ? AND is_active = 1", [$planId]);
-        if (!$plan) {
-            return Response::error("Selected subscription plan not found.", "NOT_FOUND", null, 404);
+        $role = TenantContextService::getCurrentRole();
+        if (!in_array($role, ['owner', 'admin'], true) && !AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
         }
 
+        $planId = (int)$request->input('plan_id');
+        try {
+            $plan = SubscriptionService::validateUpgradeTarget($tenantId, $planId);
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "INVALID_PLAN_UPGRADE", null, 400);
+        }
+
+        $promoCode = trim((string)$request->input('promo_code', ''));
+        $promoQuote = null;
+        if ($promoCode !== '') {
+            try {
+                $promoQuote = PromoCodeService::validateAndCalculate($promoCode, $plan, $tenantId);
+            } catch (\Throwable $e) {
+                return Response::error($e->getMessage(), "PROMO_INVALID", null, 400);
+            }
+        }
+
+        $finalPayable = $promoQuote ? (float)$promoQuote['final_amount'] : SubscriptionService::getEffectivePlanPrice($plan);
         // If plan is completely free (0.00), handle immediate upgrade without checkout
-        if ((float)$plan['price'] <= 0) {
-            SubscriptionService::assignPlan($tenantId, $planId, 30, (int)$user['id'], 'Free Plan Selection');
+        if ($finalPayable <= 0) {
+            SubscriptionService::assignPlan($tenantId, $planId, 30, (int)$user['id'], $promoQuote ? "Promo {$promoQuote['code']} 100% Off" : 'Free Plan Selection');
+            if ($promoQuote) {
+                PromoCodeService::recordRedemption((int)$promoQuote['promo_code_id'], $tenantId, (int)$user['id'], $planId, (float)$promoQuote['original_amount'], (float)$promoQuote['discount_amount'], 0.00, 'promo_code', 'PROMO-FREE-' . time());
+            }
             return Response::success([
                 'free_plan' => true,
                 'plan_name' => $plan['name'],
@@ -1474,7 +1694,7 @@ class ApiSpaController
         $returnUrl = (string)$request->input('return_url', '');
 
         try {
-            $orderData = CashfreeService::createOrder($tenantId, $user, $plan, !empty($returnUrl) ? $returnUrl : null);
+            $orderData = CashfreeService::createOrder($tenantId, $user, $plan, !empty($returnUrl) ? $returnUrl : null, $promoQuote);
             return Response::success($orderData, "Cashfree order initialized successfully.");
         } catch (\Throwable $e) {
             return Response::error("Cashfree order creation failed: " . $e->getMessage(), "CASHFREE_ERROR", null, 400);
@@ -1483,6 +1703,9 @@ class ApiSpaController
 
     public function verifyCashfreePayment(Request $request): Response
     {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
         $tenantId = TenantContextService::getActiveTenantId();
         if (!$tenantId) {
             return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
@@ -1505,6 +1728,343 @@ class ApiSpaController
             return Response::success($result, "Payment successfully verified! Your subscription is active.");
         } catch (\Throwable $e) {
             return Response::error("Payment verification failed: " . $e->getMessage(), "VERIFICATION_FAILED", null, 400);
+        }
+    }
+
+    public function createStripeSession(Request $request): Response
+    {
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+        $user = current_user();
+        if (!$user) {
+            return Response::error("Authentication required.", "UNAUTHENTICATED", null, 401);
+        }
+        $role = TenantContextService::getCurrentRole();
+        if (!in_array($role, ['owner', 'admin'], true) && !AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+
+        $planId = (int)$request->input('plan_id');
+        try {
+            $plan = SubscriptionService::validateUpgradeTarget($tenantId, $planId);
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "INVALID_PLAN_UPGRADE", null, 400);
+        }
+
+        $promoCode = trim((string)$request->input('promo_code', ''));
+        $promoQuote = null;
+        if ($promoCode !== '') {
+            try {
+                $promoQuote = PromoCodeService::validateAndCalculate($promoCode, $plan, $tenantId);
+            } catch (\Throwable $e) {
+                return Response::error($e->getMessage(), "PROMO_INVALID", null, 400);
+            }
+        }
+
+        $successUrl = trim((string)$request->input('success_url', ''));
+        $cancelUrl = trim((string)$request->input('cancel_url', ''));
+        if (empty($successUrl)) {
+            $successUrl = full_url('/admin/billing?stripe_session_id={CHECKOUT_SESSION_ID}&plan_id=' . $planId);
+        }
+        if (empty($cancelUrl)) {
+            $cancelUrl = full_url('/admin/billing?stripe_cancelled=1');
+        }
+
+        try {
+            $sessionData = StripeService::createCheckoutSession($tenantId, $user, $plan, $successUrl, $cancelUrl, $promoQuote);
+            return Response::success($sessionData, "Stripe Checkout session created.");
+        } catch (\Throwable $e) {
+            return Response::error("Stripe initialization failed: " . $e->getMessage(), "STRIPE_ERROR", null, 400);
+        }
+    }
+
+    public function verifyStripePayment(Request $request): Response
+    {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+        $user = current_user();
+        if (!$user) {
+            return Response::error("Authentication required.", "UNAUTHENTICATED", null, 401);
+        }
+
+        $sessionId = trim((string)$request->input('session_id', ''));
+        $planId = (int)$request->input('plan_id');
+        if (empty($sessionId)) {
+            return Response::error("Stripe Session ID is required.", "VALIDATION_FAILED", null, 400);
+        }
+
+        try {
+            $result = StripeService::verifyAndActivate($tenantId, $planId, $sessionId, (int)$user['id']);
+            return Response::success($result, "Stripe payment verified! Your subscription is now active.");
+        } catch (\Throwable $e) {
+            return Response::error("Stripe verification failed: " . $e->getMessage(), "VERIFICATION_FAILED", null, 400);
+        }
+    }
+
+    public function stripeWebhook(Request $request): Response
+    {
+        $raw = file_get_contents('php://input') ?: '';
+        $sigHeader = $_SERVER['HTTP_STRIPE_SIGNATURE'] ?? '';
+
+        if (!StripeService::verifyWebhookSignature($raw, $sigHeader)) {
+            return Response::error("Invalid Stripe webhook signature.", "INVALID_SIGNATURE", null, 400);
+        }
+
+        $payload = json_decode($raw, true);
+        if (!is_array($payload)) {
+            return Response::success(null, "Ignored empty Stripe payload.");
+        }
+
+        $eventType = $payload['type'] ?? '';
+        if ($eventType === 'checkout.session.completed') {
+            $sessionObj = $payload['data']['object'] ?? [];
+            $sessionId = (string)($sessionObj['id'] ?? '');
+            $tenantId = (int)($sessionObj['metadata']['tenant_id'] ?? 0);
+            $planId = (int)($sessionObj['metadata']['plan_id'] ?? 0);
+            $userId = (int)($sessionObj['metadata']['user_id'] ?? 1);
+            if ($sessionId && $tenantId > 0 && $planId > 0) {
+                try {
+                    StripeService::verifyAndActivate($tenantId, $planId, $sessionId, $userId);
+                } catch (\Throwable $e) {
+                    \App\Core\Logger::error("Stripe webhook activation failed: " . $e->getMessage());
+                }
+            }
+        }
+
+        return Response::success(null, "Stripe webhook processed.");
+    }
+
+    public function createRazorpayOrder(Request $request): Response
+    {
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+        $user = current_user();
+        if (!$user) {
+            return Response::error("Authentication required.", "UNAUTHENTICATED", null, 401);
+        }
+        $role = TenantContextService::getCurrentRole();
+        if (!in_array($role, ['owner', 'admin'], true) && !AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+
+        $planId = (int)$request->input('plan_id');
+        $promoCode = trim((string)$request->input('promo_code', ''));
+        try {
+            $plan = SubscriptionService::validateUpgradeTarget($tenantId, $planId);
+            $promoQuote = $promoCode !== '' ? PromoCodeService::validateAndCalculate($promoCode, $plan, $tenantId) : null;
+            $orderData = RazorpayService::createOrder($tenantId, $user, $plan, $promoQuote);
+            return Response::success($orderData, "Razorpay order created.");
+        } catch (\Throwable $e) {
+            return Response::error("Razorpay order failed: " . $e->getMessage(), "RAZORPAY_ERROR", null, 400);
+        }
+    }
+
+    public function verifyRazorpayPayment(Request $request): Response
+    {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+        $user = current_user();
+        if (!$user) {
+            return Response::error("Authentication required.", "UNAUTHENTICATED", null, 401);
+        }
+
+        $planId = (int)$request->input('plan_id');
+        $orderId = trim((string)$request->input('razorpay_order_id', ''));
+        $paymentId = trim((string)$request->input('razorpay_payment_id', ''));
+        $signature = trim((string)$request->input('razorpay_signature', ''));
+
+        if ($planId <= 0 || empty($orderId) || empty($paymentId) || empty($signature)) {
+            return Response::error("Complete Razorpay payment proof fields are required.", "VALIDATION_FAILED", null, 400);
+        }
+
+        try {
+            $result = RazorpayService::verifyAndActivate($tenantId, $planId, $orderId, $paymentId, $signature, (int)$user['id']);
+            return Response::success($result, "Razorpay payment verified! Subscription activated.");
+        } catch (\Throwable $e) {
+            return Response::error("Razorpay verification failed: " . $e->getMessage(), "VERIFICATION_FAILED", null, 400);
+        }
+    }
+
+    public function createPayPalOrder(Request $request): Response
+    {
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+        $user = current_user();
+        if (!$user) {
+            return Response::error("Authentication required.", "UNAUTHENTICATED", null, 401);
+        }
+        $role = TenantContextService::getCurrentRole();
+        if (!in_array($role, ['owner', 'admin'], true) && !AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+
+        $planId = (int)$request->input('plan_id');
+        $promoCode = trim((string)$request->input('promo_code', ''));
+        try {
+            $plan = SubscriptionService::validateUpgradeTarget($tenantId, $planId);
+            $promoQuote = $promoCode !== '' ? PromoCodeService::validateAndCalculate($promoCode, $plan, $tenantId) : null;
+            $returnUrl = trim((string)$request->input('return_url', '')) ?: full_url('/admin/billing?paypal_plan_id=' . $planId);
+            $cancelUrl = trim((string)$request->input('cancel_url', '')) ?: full_url('/admin/billing?paypal_cancelled=1');
+            $orderData = PayPalService::createOrder($tenantId, $plan, $returnUrl, $cancelUrl, $promoQuote);
+            return Response::success($orderData, "PayPal order created.");
+        } catch (\Throwable $e) {
+            return Response::error("PayPal order failed: " . $e->getMessage(), "PAYPAL_ERROR", null, 400);
+        }
+    }
+
+    public function verifyPayPalPayment(Request $request): Response
+    {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+        $user = current_user();
+        if (!$user) {
+            return Response::error("Authentication required.", "UNAUTHENTICATED", null, 401);
+        }
+
+        $planId = (int)$request->input('plan_id');
+        $orderId = trim((string)$request->input('order_id', ''));
+        if ($planId <= 0 || empty($orderId)) {
+            return Response::error("PayPal Order ID and Plan ID are required.", "VALIDATION_FAILED", null, 400);
+        }
+
+        try {
+            $result = PayPalService::captureAndActivate($tenantId, $planId, $orderId, (int)$user['id']);
+            return Response::success($result, "PayPal payment captured and verified! Subscription activated.");
+        } catch (\Throwable $e) {
+            return Response::error("PayPal verification failed: " . $e->getMessage(), "VERIFICATION_FAILED", null, 400);
+        }
+    }
+
+    public function submitManualUpgradeRequest(Request $request): Response
+    {
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+        $user = current_user();
+        if (!$user) {
+            return Response::error("Authentication required.", "UNAUTHENTICATED", null, 401);
+        }
+        $role = TenantContextService::getCurrentRole();
+        if (!in_array($role, ['owner', 'admin'], true) && !AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+
+        $planId = (int)$request->input('plan_id');
+        $paymentMethod = trim((string)$request->input('payment_method', 'manual_custom'));
+        $txnRef = trim((string)$request->input('transaction_reference', ''));
+        $proofImageUrl = trim((string)$request->input('proof_image_url', ''));
+        $customerNotes = trim((string)$request->input('customer_notes', ''));
+        $promoCode = trim((string)$request->input('promo_code', ''));
+
+        try {
+            $created = SubscriptionService::submitManualUpgradeRequest(
+                $tenantId,
+                (int)$user['id'],
+                $planId,
+                $paymentMethod,
+                $txnRef,
+                $proofImageUrl ?: null,
+                $customerNotes,
+                $promoCode
+            );
+            return Response::success($created, "Payment confirmation submitted! Your upgrade will be activated once verified by Super Admin.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "MANUAL_REQUEST_FAILED", null, 400);
+        }
+    }
+
+    public function uploadManualPaymentProof(Request $request): Response
+    {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+
+        try {
+            $uploadedFile = $request->file('proof_file') ?? $request->file('file') ?? $request->file('image');
+            if (!$uploadedFile || $uploadedFile['error'] !== UPLOAD_ERR_OK) {
+                return Response::error("Please select a valid payment receipt image.", "NO_FILE", null, 400);
+            }
+
+            $allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+            $mimeType = null;
+            if (function_exists('finfo_open')) {
+                $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                if ($finfo) {
+                    $mimeType = finfo_file($finfo, $uploadedFile['tmp_name']);
+                }
+            }
+            if (!$mimeType && function_exists('mime_content_type')) {
+                $mimeType = mime_content_type($uploadedFile['tmp_name']);
+            }
+            if (!in_array($mimeType, $allowedTypes, true)) {
+                return Response::error("Invalid format. Allowed types: PNG, JPG, WebP.", "INVALID_FORMAT", null, 400);
+            }
+            if ($uploadedFile['size'] > 5 * 1024 * 1024) {
+                return Response::error("Receipt file must be under 5MB.", "FILE_TOO_LARGE", null, 400);
+            }
+
+            $extMap = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+            $ext = $extMap[$mimeType] ?? 'png';
+            $fileName = 'proof_t' . $tenantId . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
+            $targetDir = dirname(__DIR__, 2) . '/public/uploads/payment_proofs';
+            if (!is_dir($targetDir)) {
+                @mkdir($targetDir, 0755, true);
+            }
+            $targetPath = $targetDir . '/' . $fileName;
+            $saved = is_uploaded_file($uploadedFile['tmp_name'])
+                ? @move_uploaded_file($uploadedFile['tmp_name'], $targetPath)
+                : @copy($uploadedFile['tmp_name'], $targetPath);
+            if (!$saved) {
+                return Response::error("Failed to save uploaded receipt.", "UPLOAD_SAVE_FAILED", null, 500);
+            }
+
+            return Response::success(['proof_image_url' => '/uploads/payment_proofs/' . $fileName], "Receipt uploaded.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "UPLOAD_FAILED", null, 400);
+        }
+    }
+
+    public function cancelManualUpgradeRequest(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::canManageWorkspace()) {
+            return Response::error("Owner or admin permission required.", "FORBIDDEN", null, 403);
+        }
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!$tenantId) {
+            return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
+        }
+        $user = current_user();
+        try {
+            SubscriptionService::cancelManualUpgradeRequest($tenantId, (int)$id, (int)($user['id'] ?? 0));
+            return Response::success(null, "Pending payment request cancelled.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "CANCEL_FAILED", null, 400);
         }
     }
 
@@ -1544,8 +2104,8 @@ class ApiSpaController
 
     public function updateWorkspace(Request $request): Response
     {
-        if (!AuthorizationService::canManageWorkspace()) {
-            return Response::error("Permission denied: Workspace management privileges required.", "FORBIDDEN", null, 403);
+        if (!AuthorizationService::canManageSettings()) {
+            return Response::error("Permission denied: Only workspace owners can modify workspace settings.", "FORBIDDEN", null, 403);
         }
 
         $tenantId = TenantContextService::getActiveTenantId();
@@ -1573,8 +2133,8 @@ class ApiSpaController
 
     public function uploadWorkspaceLogo(Request $request): Response
     {
-        if (!AuthorizationService::canManageWorkspace()) {
-            return Response::error("Permission denied: Workspace management privileges required.", "FORBIDDEN", null, 403);
+        if (!AuthorizationService::canManageSettings()) {
+            return Response::error("Permission denied: Only workspace owners can modify workspace settings.", "FORBIDDEN", null, 403);
         }
 
         $tenantId = TenantContextService::getActiveTenantId();
@@ -1635,6 +2195,10 @@ class ApiSpaController
 
     public function updateProfile(Request $request): Response
     {
+        if (!AuthorizationService::canManageSettings()) {
+            return Response::error("Permission denied: Only workspace owners can modify settings or change passwords.", "FORBIDDEN", null, 403);
+        }
+
         $user = current_user();
         if (!$user) {
             return Response::error("Unauthenticated.", "UNAUTHENTICATED", null, 401);
@@ -1666,6 +2230,9 @@ class ApiSpaController
         }
 
         if (!empty($password)) {
+            if (!AuthorizationService::canManageSettings()) {
+                return Response::error("Permission denied: Only workspace owners can change account passwords.", "FORBIDDEN", null, 403);
+            }
             if (strlen($password) < 6) {
                 return Response::error("Password must be at least 6 characters.", "PASSWORD_TOO_SHORT", null, 400);
             }
@@ -1686,6 +2253,10 @@ class ApiSpaController
 
     public function uploadUserAvatar(Request $request): Response
     {
+        if (!AuthorizationService::canManageSettings()) {
+            return Response::error("Permission denied: Only workspace owners can modify profile settings.", "FORBIDDEN", null, 403);
+        }
+
         $user = current_user();
         if (!$user) {
             return Response::error("Unauthenticated.", "UNAUTHENTICATED", null, 401);
@@ -2069,12 +2640,16 @@ class ApiSpaController
             }
         }
 
+        $pendingApprovalsRow = Database::fetchOne("SELECT COUNT(*) as cnt FROM plan_upgrade_requests WHERE status = 'pending'");
+        $pendingApprovalsCount = (int)($pendingApprovalsRow['cnt'] ?? 0);
+
         return Response::success([
             'stats' => [
                 'total_tenants' => $totalTenants,
                 'active_tenants' => $activeTenants,
                 'suspended_tenants' => $suspendedTenants,
                 'termination_due_count' => $terminationDueCount,
+                'pending_approvals_count' => $pendingApprovalsCount,
                 'total_users' => $totalUsers,
                 'active_users' => $activeUsers,
                 'total_funnels' => $totalFunnels,
@@ -2131,6 +2706,8 @@ class ApiSpaController
 
         $terminationDueList = SubscriptionService::getTerminationDueWorkspaces();
         $invoices = SubscriptionService::getAllInvoices(50);
+        $upgradeRequests = SubscriptionService::getAllUpgradeRequests();
+        $pendingApprovalsCount = count(array_filter($upgradeRequests, fn($r) => ($r['status'] ?? '') === 'pending'));
 
         $users = Database::query(
             "SELECT u.*, 
@@ -2162,6 +2739,8 @@ class ApiSpaController
             'customers' => $customers,
             'termination_due_list' => $terminationDueList,
             'invoices' => $invoices,
+            'upgrade_requests' => $upgradeRequests,
+            'pending_approvals_count' => $pendingApprovalsCount,
             'users' => $users,
             'plans' => $plans,
             'cron_info' => $cronInfo,
@@ -2258,6 +2837,40 @@ class ApiSpaController
             return Response::success(null, "Billing cycle and subscription terms successfully updated.");
         } catch (\Throwable $e) {
             return Response::error("Failed to update billing cycle: " . $e->getMessage(), "ERROR", null, 400);
+        }
+    }
+
+    public function superadminApproveUpgradeRequest(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $adminUserId = (int)(current_user()['id'] ?? 1);
+        $adminNotes = trim((string)$request->input('admin_notes', ''));
+
+        try {
+            $res = SubscriptionService::approveManualUpgradeRequest((int)$id, $adminUserId, $adminNotes);
+            return Response::success($res, "Payment approved! Workspace upgraded to {$res['plan_name']} and invoice #{$res['invoice']['invoice_number']} issued.");
+        } catch (\Throwable $e) {
+            return Response::error("Approval failed: " . $e->getMessage(), "APPROVAL_FAILED", null, 400);
+        }
+    }
+
+    public function superadminRejectUpgradeRequest(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $adminUserId = (int)(current_user()['id'] ?? 1);
+        $reason = trim((string)$request->input('reason', ''));
+
+        try {
+            SubscriptionService::rejectManualUpgradeRequest((int)$id, $adminUserId, $reason);
+            return Response::success(null, "Manual payment request rejected. Workspace remains on its existing plan.");
+        } catch (\Throwable $e) {
+            return Response::error("Rejection failed: " . $e->getMessage(), "REJECTION_FAILED", null, 400);
         }
     }
 
@@ -2482,6 +3095,7 @@ class ApiSpaController
              FROM plans p
              ORDER BY p.price ASC, p.id ASC"
         );
+        $plans = SubscriptionService::enrichPlansOfferFields($plans);
         $featureCatalog = UsageLimitService::getFeatureCatalog();
 
         return Response::success([
@@ -2540,23 +3154,47 @@ class ApiSpaController
             }
         }
 
+        $rawOfferPrice = $request->input('offer_price');
+        $offerPrice = ($rawOfferPrice !== null && $rawOfferPrice !== '' && (float)$rawOfferPrice > 0)
+            ? round((float)$rawOfferPrice, 2)
+            : null;
+        $rawDurationMin = $request->input('offer_duration_minutes');
+        $offerDurationMinutes = ($rawDurationMin !== null && $rawDurationMin !== '' && (int)$rawDurationMin > 0)
+            ? (int)$rawDurationMin
+            : null;
+        $offerExpiresAt = SubscriptionService::normalizeOfferExpiresAt(
+            $request->input('offer_expires_at'),
+            $offerDurationMinutes
+        );
+        $offerLabelRaw = trim((string)$request->input('offer_label', ''));
+        $offerLabel = ($offerLabelRaw !== '') ? mb_substr($offerLabelRaw, 0, 120) : null;
+
+        $isDefaultFree = !empty($request->input('is_default_free')) ? 1 : 0;
+
         Database::execute(
-            "INSERT INTO plans (name, slug, price, billing_interval, description, limits_json, features_json, is_active, is_visible) 
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO plans (name, slug, price, offer_price, offer_expires_at, offer_label, billing_interval, description, limits_json, features_json, is_active, is_visible, is_default_free) 
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 $name,
                 $slug,
                 $price,
+                $offerPrice,
+                $offerExpiresAt,
+                $offerLabel,
                 $interval,
                 $description,
                 json_encode($limits),
                 json_encode($features),
-                !empty($request->input('is_active', 1)) ? 1 : 0,
-                !empty($request->input('is_visible', 1)) ? 1 : 0
+                $isDefaultFree ? 1 : (!empty($request->input('is_active', 1)) ? 1 : 0),
+                !empty($request->input('is_visible', 1)) ? 1 : 0,
+                $isDefaultFree
             ]
         );
 
         $newPlanId = (int)Database::lastInsertId();
+        if ($isDefaultFree) {
+            SubscriptionService::setDefaultFreePlan($newPlanId);
+        }
         $currentUser = current_user();
         AuditLogService::log(null, (int)($currentUser['id'] ?? 0), 'create_plan', 'plan', $newPlanId, ['name' => $name, 'slug' => $slug]);
 
@@ -2573,6 +3211,14 @@ class ApiSpaController
         $plan = Database::fetchOne("SELECT * FROM plans WHERE id = ?", [$planId]);
         if (!$plan) {
             return Response::error("Plan not found.", "NOT_FOUND", null, 404);
+        }
+        if (!empty($plan['is_default_free'])) {
+            return Response::error(
+                "Cannot delete the active Default Lifetime-Free signup plan. Assign another plan first.",
+                "CANNOT_DELETE_DEFAULT_FREE",
+                null,
+                400
+            );
         }
 
         $name = trim((string)$request->input('name', ''));
@@ -2607,20 +3253,60 @@ class ApiSpaController
             }
         }
 
+        $rawOfferPrice = $request->input('offer_price');
+        $offerPrice = ($rawOfferPrice !== null && $rawOfferPrice !== '' && (float)$rawOfferPrice > 0)
+            ? round((float)$rawOfferPrice, 2)
+            : null;
+        $rawDurationMin = $request->input('offer_duration_minutes');
+        $offerDurationMinutes = ($rawDurationMin !== null && $rawDurationMin !== '' && (int)$rawDurationMin > 0)
+            ? (int)$rawDurationMin
+            : null;
+        $offerExpiresAt = SubscriptionService::normalizeOfferExpiresAt(
+            $request->input('offer_expires_at'),
+            $offerDurationMinutes
+        );
+        $offerLabelRaw = trim((string)$request->input('offer_label', ''));
+        $offerLabel = ($offerLabelRaw !== '') ? mb_substr($offerLabelRaw, 0, 120) : null;
+
+        $isDefaultFree = $request->input('is_default_free') !== null
+            ? (!empty($request->input('is_default_free')) ? 1 : 0)
+            : (int)($plan['is_default_free'] ?? 0);
+
+        // Enforce that at least one plan stays Default Lifetime-Free if unchecking the current one
+        if (!empty($plan['is_default_free']) && $isDefaultFree === 0) {
+            $otherDefault = (int)Database::fetchColumn("SELECT COUNT(*) FROM plans WHERE is_default_free = 1 AND id != ?", [$planId]);
+            if ($otherDefault === 0) {
+                return Response::error(
+                    "One plan must remain the Default Lifetime-Free signup plan. Enable it on another plan instead (this switches automatically).",
+                    "DEFAULT_FREE_REQUIRED",
+                    null,
+                    400
+                );
+            }
+        }
+
         Database::execute(
-            "UPDATE plans SET name = ?, price = ?, billing_interval = ?, description = ?, limits_json = ?, features_json = ?, is_active = ?, is_visible = ? WHERE id = ?",
+            "UPDATE plans SET name = ?, price = ?, offer_price = ?, offer_expires_at = ?, offer_label = ?, billing_interval = ?, description = ?, limits_json = ?, features_json = ?, is_active = ?, is_visible = ?, is_default_free = ? WHERE id = ?",
             [
                 $name,
                 $price,
+                $offerPrice,
+                $offerExpiresAt,
+                $offerLabel,
                 $interval,
                 $description,
                 json_encode($limits),
                 json_encode($features),
-                !empty($request->input('is_active', 1)) ? 1 : 0,
+                $isDefaultFree ? 1 : (!empty($request->input('is_active', 1)) ? 1 : 0),
                 !empty($request->input('is_visible', 1)) ? 1 : 0,
+                $isDefaultFree,
                 $planId
             ]
         );
+
+        if ($isDefaultFree) {
+            SubscriptionService::setDefaultFreePlan($planId);
+        }
 
         $currentUser = current_user();
         AuditLogService::log(null, (int)($currentUser['id'] ?? 0), 'update_plan', 'plan', $planId, ['name' => $name]);
@@ -2638,6 +3324,14 @@ class ApiSpaController
         $plan = Database::fetchOne("SELECT * FROM plans WHERE id = ?", [$planId]);
         if (!$plan) {
             return Response::error("Plan not found.", "NOT_FOUND", null, 404);
+        }
+        if (!empty($plan['is_default_free'])) {
+            return Response::error(
+                "Cannot delete the active Default Lifetime-Free signup plan. Assign another plan first.",
+                "CANNOT_DELETE_DEFAULT_FREE",
+                null,
+                400
+            );
         }
 
         $newVal = empty($plan['is_visible']) ? 1 : 0;
@@ -2666,6 +3360,14 @@ class ApiSpaController
         if (!$plan) {
             return Response::error("Plan not found.", "NOT_FOUND", null, 404);
         }
+        if (!empty($plan['is_default_free'])) {
+            return Response::error(
+                "Cannot delete the active Default Lifetime-Free signup plan. Assign another plan first.",
+                "CANNOT_DELETE_DEFAULT_FREE",
+                null,
+                400
+            );
+        }
 
         $activeSubCount = (int)Database::fetchColumn(
             "SELECT COUNT(*) FROM tenant_subscriptions WHERE plan_id = ? AND status IN ('active', 'trial')",
@@ -2685,6 +3387,93 @@ class ApiSpaController
         AuditLogService::log(null, (int)($currentUser['id'] ?? 0), 'delete_plan', 'plan', $planId, ['name' => $plan['name']]);
 
         return Response::success(['id' => $planId], "Plan '{$plan['name']}' was permanently removed.");
+    }
+
+    public function superadminPromoCodes(Request $request): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $promoCodes = PromoCodeService::listAll();
+        $plans = Database::query("SELECT id, name, slug, price, billing_interval, is_active FROM plans ORDER BY price ASC, id ASC");
+
+        return Response::success([
+            'promo_codes' => $promoCodes,
+            'plans' => $plans,
+        ]);
+    }
+
+    public function superadminCreatePromoCode(Request $request): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $currentUser = current_user();
+        try {
+            $created = PromoCodeService::create($request->all(), (int)($currentUser['id'] ?? 0));
+            AuditLogService::log(null, (int)($currentUser['id'] ?? 0), 'create_promo_code', 'promo_codes', (int)$created['id'], [
+                'code' => $created['code'],
+                'discount_type' => $created['discount_type'] ?? null,
+                'discount_value' => $created['discount_value'] ?? null,
+            ]);
+            return Response::success(['promo_code' => $created], "Promo code '{$created['code']}' created.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "PROMO_CREATE_FAILED", null, 400);
+        }
+    }
+
+    public function superadminUpdatePromoCode(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $promoId = (int)$id;
+        $currentUser = current_user();
+        try {
+            $updated = PromoCodeService::update($promoId, $request->all());
+            AuditLogService::log(null, (int)($currentUser['id'] ?? 0), 'update_promo_code', 'promo_codes', $promoId, [
+                'code' => $updated['code'],
+            ]);
+            return Response::success(['promo_code' => $updated], "Promo code '{$updated['code']}' updated.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "PROMO_UPDATE_FAILED", null, 400);
+        }
+    }
+
+    public function superadminTogglePromoCode(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $promoId = (int)$id;
+        $row = Database::fetchOne("SELECT * FROM promo_codes WHERE id = ?", [$promoId]);
+        if (!$row) {
+            return Response::error("Promo code not found.", "NOT_FOUND", null, 404);
+        }
+        $newState = empty($row['is_active']) ? 1 : 0;
+        Database::execute("UPDATE promo_codes SET is_active = ? WHERE id = ?", [$newState, $promoId]);
+        return Response::success(['id' => $promoId, 'is_active' => $newState], $newState ? "Promo code '{$row['code']}' activated." : "Promo code '{$row['code']}' paused.");
+    }
+
+    public function superadminDeletePromoCode(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $promoId = (int)$id;
+        $row = Database::fetchOne("SELECT * FROM promo_codes WHERE id = ?", [$promoId]);
+        if (!$row) {
+            return Response::error("Promo code not found.", "NOT_FOUND", null, 404);
+        }
+        Database::execute("DELETE FROM promo_codes WHERE id = ?", [$promoId]);
+        $currentUser = current_user();
+        AuditLogService::log(null, (int)($currentUser['id'] ?? 0), 'delete_promo_code', 'promo_codes', $promoId, ['code' => $row['code']]);
+        return Response::success(['id' => $promoId], "Promo code '{$row['code']}' deleted.");
     }
 
     public function superadminPaymentGateways(Request $request): Response
@@ -2837,7 +3626,7 @@ class ApiSpaController
                 return Response::error("Failed to save uploaded QR code file.", "UPLOAD_SAVE_FAILED", null, 500);
             }
 
-            $qrUrl = url('/uploads/gateways/' . $fileName);
+            $qrUrl = '/uploads/gateways/' . $fileName;
 
             return Response::success([
                 'qr_code_url' => $qrUrl,
@@ -2855,11 +3644,12 @@ class ApiSpaController
     public function publicPlans(Request $request): Response
     {
         $plans = Database::query(
-            "SELECT id, name, slug, description, price, billing_interval, limits_json, features_json, is_active, is_visible 
+            "SELECT id, name, slug, description, price, offer_price, offer_expires_at, offer_label, billing_interval, limits_json, features_json, is_active, is_visible 
              FROM plans 
              WHERE is_active = 1 AND is_visible = 1 
              ORDER BY price ASC, id ASC"
         );
+        $plans = SubscriptionService::enrichPlansOfferFields($plans);
 
         $featureCatalog = UsageLimitService::getFeatureCatalog();
 
@@ -3433,6 +4223,10 @@ class ApiSpaController
 
     public function templates(Request $request): Response
     {
+        if (!AuthorizationService::canViewTemplates()) {
+            return Response::error("Permission denied to view templates.", "FORBIDDEN", null, 403);
+        }
+
         $category = $request->query('category');
         $mode = $request->query('mode');
         $search = $request->query('search');
@@ -3446,6 +4240,10 @@ class ApiSpaController
 
     public function templateDetail(Request $request, string $id): Response
     {
+        if (!AuthorizationService::canViewTemplates()) {
+            return Response::error("Permission denied to view template details.", "FORBIDDEN", null, 403);
+        }
+
         $template = TemplateService::getTemplate($id, true);
         if (!$template) {
             return Response::error("Template not found or inactive.", "NOT_FOUND", null, 404);
@@ -3456,6 +4254,10 @@ class ApiSpaController
 
     public function useTemplate(Request $request, string $id): Response
     {
+        if (!AuthorizationService::canCreateFunnel()) {
+            return Response::error("Permission denied to create funnels from templates.", "FORBIDDEN", null, 403);
+        }
+
         $tenantId = TenantContextService::getActiveTenantId();
         if (!$tenantId) {
             return Response::error("Active workspace required.", "NO_WORKSPACE", null, 400);
@@ -3670,6 +4472,357 @@ class ApiSpaController
             return Response::success(null, "Category deleted successfully.");
         } catch (\Throwable $e) {
             return Response::error($e->getMessage(), "DELETE_CATEGORY_FAILED", null, 400);
+        }
+    }
+
+    // ==========================================
+    // AFFILIATE PORTAL & SUPER ADMIN MANAGEMENT
+    // ==========================================
+
+    public function affiliateLogin(Request $request): Response
+    {
+        $email = trim((string)$request->input('email', ''));
+        $password = (string)$request->input('password', '');
+
+        $result = AuthService::attempt($email, $password, 'affiliate');
+        if (!$result['success']) {
+            return Response::error($result['error'] ?? 'Invalid credentials.', 'AFFILIATE_AUTH_FAILED', null, 401);
+        }
+
+        if ((bool)$request->input('remember_me', false)) {
+            Session::extendLifetime(30 * 86400);
+        }
+
+        $user = current_user();
+        $profile = AffiliateService::getAffiliateByUserId((int)$user['id']);
+
+        return Response::success([
+            'authenticated' => true,
+            'user' => $user,
+            'is_affiliate' => true,
+            'affiliate_profile' => $profile,
+            'csrf_token' => csrf_token(),
+        ], "Affiliate portal login successful.");
+    }
+
+    public function affiliateForgotPassword(Request $request): Response
+    {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        if (!RateLimiterService::check('aff_forgot_pwd', $ip, 6, 600)) {
+            return Response::error("Too many password reset requests. Please wait a few minutes.", "RATE_LIMIT_EXCEEDED", null, 429);
+        }
+
+        try {
+            $email = trim((string)$request->input('email', ''));
+            $res = AffiliateService::requestPasswordReset($email);
+            return Response::success([
+                'simulated' => !empty($res['simulated']),
+            ], $res['message']);
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "AFFILIATE_FORGOT_PASSWORD_FAILED", null, 400);
+        }
+    }
+
+    public function affiliateResetPassword(Request $request): Response
+    {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        if (!RateLimiterService::check('aff_reset_pwd', $ip, 15, 600)) {
+            return Response::error("Too many attempts. Please wait a few minutes.", "RATE_LIMIT_EXCEEDED", null, 429);
+        }
+
+        $email = trim((string)$request->input('email', ''));
+        $otp = trim((string)$request->input('otp', ''));
+        $password = (string)$request->input('password', '');
+        $confirmPassword = (string)$request->input('confirm_password', '');
+
+        if ($confirmPassword !== '' && $password !== $confirmPassword) {
+            return Response::error("Passwords do not match.", "VALIDATION_FAILED", null, 422);
+        }
+
+        try {
+            AffiliateService::completePasswordReset($email, $otp, $password);
+            return Response::success(null, "Password updated successfully. You can now sign in.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "AFFILIATE_RESET_PASSWORD_FAILED", null, 400);
+        }
+    }
+
+    public function trackAffiliateClick(Request $request): Response
+    {
+        $code = trim((string)$request->input('ref', ''));
+        if ($code === '') {
+            return Response::success(['tracked' => false]);
+        }
+
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+        if (!RateLimiterService::check('aff_click', $ip, 60, 60)) {
+            return Response::success(['tracked' => false]);
+        }
+
+        $tracked = AffiliateService::trackClick($code, [
+            'ip' => $ip,
+            'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+            'landing_path' => (string)$request->input('landing_path', '/'),
+            'referrer_url' => (string)$request->input('referrer_url', ''),
+        ]);
+
+        if ($tracked) {
+            $cleanCode = AffiliateService::normalizeCode($code);
+            setcookie('qfunnel_ref_code', $cleanCode, [
+                'expires' => time() + (30 * 86400),
+                'path' => '/',
+                'httponly' => false,
+                'samesite' => 'Lax',
+            ]);
+        }
+
+        return Response::success(['tracked' => $tracked]);
+    }
+
+    public function referralRedirect(Request $request, string $code): Response
+    {
+        $cleanCode = AffiliateService::normalizeCode($code);
+        if ($cleanCode !== '') {
+            AffiliateService::trackClick($cleanCode, [
+                'ip' => $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1',
+                'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+                'landing_path' => "/r/{$cleanCode}",
+                'referrer_url' => $_SERVER['HTTP_REFERER'] ?? '',
+            ]);
+            setcookie('qfunnel_ref_code', $cleanCode, [
+                'expires' => time() + (30 * 86400),
+                'path' => '/',
+                'httponly' => false,
+                'samesite' => 'Lax',
+            ]);
+        }
+
+        $dest = $cleanCode !== '' ? '/?ref=' . urlencode($cleanCode) : '/';
+        header('Location: ' . $dest, true, 302);
+        exit;
+    }
+
+    public function affiliateDashboard(Request $request): Response
+    {
+        $user = current_user();
+        if (!$user || empty($user['is_affiliate'])) {
+            return Response::error("Affiliate partner access required.", "FORBIDDEN", null, 403);
+        }
+
+        try {
+            $data = AffiliateService::getDashboardStats((int)$user['id']);
+            return Response::success($data);
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "AFFILIATE_DASHBOARD_ERROR", null, 400);
+        }
+    }
+
+    public function affiliateUpdatePayoutDetails(Request $request): Response
+    {
+        $user = current_user();
+        if (!$user || empty($user['is_affiliate'])) {
+            return Response::error("Affiliate partner access required.", "FORBIDDEN", null, 403);
+        }
+
+        try {
+            $payoutDetails = (string)$request->input('payout_details', '');
+            AffiliateService::updatePayoutDetails((int)$user['id'], $payoutDetails);
+            return Response::success(null, "Payout details saved.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "AFFILIATE_PAYOUT_UPDATE_FAILED", null, 400);
+        }
+    }
+
+    public function affiliateUpdateProfile(Request $request): Response
+    {
+        $user = current_user();
+        if (!$user || empty($user['is_affiliate'])) {
+            return Response::error("Affiliate partner access required.", "FORBIDDEN", null, 403);
+        }
+
+        try {
+            $result = AffiliateService::updateSelfProfile((int)$user['id'], $request->all());
+            return Response::success($result, "Affiliate profile updated successfully.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "AFFILIATE_PROFILE_UPDATE_FAILED", null, 400);
+        }
+    }
+
+    public function affiliateUpdatePassword(Request $request): Response
+    {
+        $user = current_user();
+        if (!$user || empty($user['is_affiliate'])) {
+            return Response::error("Affiliate partner access required.", "FORBIDDEN", null, 403);
+        }
+
+        try {
+            AffiliateService::updateSelfPassword(
+                (int)$user['id'],
+                (string)$request->input('current_password', ''),
+                (string)$request->input('new_password', ''),
+                (string)$request->input('confirm_password', '')
+            );
+            return Response::success(null, "Password changed successfully.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "AFFILIATE_PASSWORD_UPDATE_FAILED", null, 400);
+        }
+    }
+
+    public function superadminAffiliates(Request $request): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        try {
+            $data = AffiliateService::listForAdmin();
+            $data['promo_codes'] = PromoCodeService::listAll();
+            return Response::success($data);
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "AFFILIATE_LIST_FAILED", null, 500);
+        }
+    }
+
+    public function superadminCreateAffiliate(Request $request): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $admin = current_user();
+        try {
+            $affiliate = AffiliateService::createAffiliate($request->all(), (int)$admin['id']);
+            AuditLogService::log(null, (int)$admin['id'], 'create_affiliate', 'affiliates', (int)($affiliate['id'] ?? 0), [
+                'email' => $affiliate['email'] ?? '',
+                'referral_code' => $affiliate['referral_code'] ?? '',
+                'commission_percent' => $affiliate['commission_percent'] ?? 0,
+            ]);
+            return Response::success(['affiliate' => $affiliate], "Affiliate member provisioned successfully.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "CREATE_AFFILIATE_FAILED", null, 400);
+        }
+    }
+
+    public function superadminUpdateAffiliate(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $admin = current_user();
+        try {
+            $affiliate = AffiliateService::updateAffiliate((int)$id, $request->all(), (int)$admin['id']);
+            AuditLogService::log(null, (int)$admin['id'], 'update_affiliate', 'affiliates', (int)$id, [
+                'commission_percent' => $affiliate['commission_percent'] ?? 0,
+                'renewal_commission_mode' => $affiliate['renewal_commission_mode'] ?? 'inherit',
+            ]);
+            return Response::success(['affiliate' => $affiliate], "Affiliate updated successfully.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "UPDATE_AFFILIATE_FAILED", null, 400);
+        }
+    }
+
+    public function superadminToggleAffiliate(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        try {
+            $affiliate = AffiliateService::toggleStatus((int)$id);
+            return Response::success(['affiliate' => $affiliate], "Affiliate status updated.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "TOGGLE_AFFILIATE_FAILED", null, 400);
+        }
+    }
+
+    public function superadminResetAffiliatePassword(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        try {
+            $newPass = (string)$request->input('password', '');
+            AffiliateService::resetPassword((int)$id, $newPass);
+            return Response::success(null, "Affiliate password reset successfully.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "RESET_PASSWORD_FAILED", null, 400);
+        }
+    }
+
+    public function superadminDeleteAffiliate(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $admin = current_user();
+        try {
+            AffiliateService::deleteAffiliate((int)$id);
+            AuditLogService::log(null, (int)$admin['id'], 'delete_affiliate', 'affiliates', (int)$id);
+            return Response::success(null, "Affiliate member deleted.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "DELETE_AFFILIATE_FAILED", null, 400);
+        }
+    }
+
+    public function superadminSaveAffiliateSettings(Request $request): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $admin = current_user();
+        $enabled = (bool)$request->input('renewal_commission_enabled', false);
+        AffiliateService::setGlobalRenewalEnabled($enabled);
+        AuditLogService::log(null, (int)$admin['id'], 'update_affiliate_settings', 'platform_settings', null, [
+            'renewal_commission_enabled' => $enabled,
+        ]);
+
+        return Response::success([
+            'renewal_commission_enabled' => AffiliateService::isGlobalRenewalEnabled(),
+        ], "Affiliate renewal commission setting updated.");
+    }
+
+    public function superadminMarkAffiliateCommissionPaid(Request $request, string $id): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        $admin = current_user();
+        try {
+            $payoutRef = (string)$request->input('payout_reference', '');
+            $updated = AffiliateService::markCommissionPaid((int)$id, $payoutRef);
+            AuditLogService::log(null, (int)$admin['id'], 'mark_affiliate_commission_paid', 'affiliate_commissions', (int)$id, [
+                'payout_reference' => $payoutRef,
+            ]);
+            return Response::success(['commission' => $updated], "Commission marked as paid.");
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "MARK_COMMISSION_PAID_FAILED", null, 400);
+        }
+    }
+
+    public function superadminSalesReport(Request $request): Response
+    {
+        if (!AuthorizationService::isPlatformAdmin()) {
+            return Response::error("Super admin privilege required.", "FORBIDDEN", null, 403);
+        }
+
+        try {
+            $filters = [
+                'period' => $request->query('period', 'all'),
+                'date' => $request->query('date', ''),
+                'month' => $request->query('month', ''),
+                'year' => $request->query('year', ''),
+                'from_date' => $request->query('from_date', ''),
+                'to_date' => $request->query('to_date', ''),
+            ];
+            $report = SubscriptionService::getSalesAndCommissionReport($filters);
+            return Response::success($report);
+        } catch (\Throwable $e) {
+            return Response::error($e->getMessage(), "SALES_REPORT_FAILED", null, 500);
         }
     }
 }

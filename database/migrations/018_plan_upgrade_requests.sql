@@ -1,0 +1,26 @@
+-- Migration 018: Manual Payment & Plan Upgrade Verification Requests
+CREATE TABLE IF NOT EXISTS `plan_upgrade_requests` (
+    `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `tenant_id` BIGINT UNSIGNED NOT NULL,
+    `user_id` BIGINT UNSIGNED NOT NULL,
+    `plan_id` BIGINT UNSIGNED NOT NULL,
+    `billing_interval` VARCHAR(30) NOT NULL DEFAULT 'monthly',
+    `amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    `currency` VARCHAR(10) NOT NULL DEFAULT 'INR',
+    `payment_method` VARCHAR(60) NOT NULL DEFAULT 'manual_custom',
+    `transaction_reference` VARCHAR(190) NOT NULL,
+    `proof_image_url` VARCHAR(500) NULL,
+    `customer_notes` TEXT NULL,
+    `status` ENUM('pending', 'approved', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending',
+    `admin_notes` TEXT NULL,
+    `reviewed_by` BIGINT UNSIGNED NULL,
+    `reviewed_at` DATETIME NULL,
+    `invoice_id` BIGINT UNSIGNED NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_pur_tenant_status` (`tenant_id`, `status`),
+    INDEX `idx_pur_status_created` (`status`, `created_at`),
+    CONSTRAINT `fk_pur_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `tenants` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_pur_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_pur_plan` FOREIGN KEY (`plan_id`) REFERENCES `plans` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

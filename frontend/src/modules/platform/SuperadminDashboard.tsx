@@ -83,6 +83,13 @@ export const SuperadminDashboard: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          <Link
+            to="/admin/platform/sales-reports"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#dcfce7] hover:bg-[#bbf7d0] text-xs font-semibold text-[#15803d] transition"
+          >
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>Sales & Commission Reports</span>
+          </Link>
           <span className="text-[11px] text-[#5d5f60] hidden sm:inline">
             Updated {lastRefreshed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
           </span>
@@ -97,7 +104,33 @@ export const SuperadminDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Top Primary KPI Metric Cards */}
+      {/* 2. Pending Manual Payment Approvals Alert */}
+      {(stats.pending_approvals_count ?? 0) > 0 && (
+        <div className="p-4 rounded-2xl bg-[#fffbeb] border border-[#fde68a] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#fef3c7] text-[#b45309] flex items-center justify-center shrink-0">
+              <Clock className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-[#92400e]">
+                {stats.pending_approvals_count} Manual Payment Upgrade Request{stats.pending_approvals_count > 1 ? 's' : ''} Pending Confirmation
+              </h3>
+              <p className="text-[11px] text-[#92400e]/85 mt-0.5">
+                Customers have submitted UPI QR or Bank Transfer payment references awaiting your verification before plan activation.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/admin/platform/customers?tab=approvals"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#b45309] hover:bg-[#92400e] text-white text-xs font-semibold transition shrink-0"
+          >
+            <span>Review Payments</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      )}
+
+      {/* 3. Top Primary KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Metric 1: Workspaces */}
         <div className="bg-white border border-[#e2e5e9] rounded-2xl p-5 space-y-3 shadow-xs">

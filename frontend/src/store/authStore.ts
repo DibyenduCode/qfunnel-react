@@ -1,20 +1,28 @@
 import { create } from 'zustand';
 import { api, setCsrfToken } from '../api/client';
-import { User, Tenant, TenantMembership, PlanLimits, PlanFeatures } from '../types';
+import { User, Tenant, TenantMembership, PlanLimits, PlanFeatures, WorkspacePermissions } from '../types';
+import { getStoredReferralCode } from '../utils/referral';
+
+let inFlightAuthCheck: Promise<boolean> | null = null;
 
 interface AuthState {
   user: User | null;
   activeTenant: Tenant | null;
   role: string | null;
+  permissions: WorkspacePermissions | null;
   userTenants: TenantMembership[];
   limits: PlanLimits | null;
   features: PlanFeatures | null;
   isPlatformAdmin: boolean;
+  isAffiliate: boolean;
+  affiliateProfile: any | null;
   isLoading: boolean;
+  hasResolvedAuth: boolean;
   error: string | null;
 
   checkAuth: () => Promise<boolean>;
   login: (email: string, pass: string, rememberMe?: boolean) => Promise<void>;
+  affiliateLogin: (email: string, pass: string, rememberMe?: boolean) => Promise<void>;
   register: (name: string, email: string, pass: string, workspace: string) => Promise<void>;
   verifyOtp: (otp: string) => Promise<void>;
   resendOtp: () => Promise<{ expires_in_minutes: number; simulated?: boolean }>;
@@ -28,11 +36,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   activeTenant: null,
   role: null,
+  permissions: null,
   userTenants: [],
   limits: null,
   features: null,
   isPlatformAdmin: false,
+  isAffiliate: false,
+  affiliateProfile: null,
   isLoading: true,
+  hasResolvedAuth: false,
   error: null,
 
   clearError: () => set({ error: null }),
@@ -46,6 +58,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({
         limits: data.limits,
         features: data.features,
+        role: data.role ?? get().role,
+        permissions: data.permissions ?? get().permissions,
         activeTenant: data.active_tenant || get().activeTenant,
         userTenants: data.user_tenants || get().userTenants,
       });
@@ -56,38 +70,73 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   checkAuth: async () => {
-    try {
-      if (!get().user) {
-        set({ isLoading: true, error: null });
-      }
-      const data = await api.get('/api/auth/me');
-      if (data.csrf_token) {
-        setCsrfToken(data.csrf_token);
-      }
-      set({
-        user: data.user,
-        activeTenant: data.active_tenant,
-        role: data.role,
-        userTenants: data.user_tenants || [],
-        limits: data.limits,
-        features: data.features,
-        isPlatformAdmin: Boolean(data.is_platform_admin),
-        isLoading: false,
-      });
-      return true;
-    } catch (err: any) {
-      set({
-        user: null,
-        activeTenant: null,
-        role: null,
-        userTenants: [],
-        limits: null,
-        features: null,
-        isPlatformAdmin: false,
-        isLoading: false,
-      });
-      return false;
+    if (inFlightAuthCheck) {
+      return inFlightAuthCheck;
     }
+
+    inFlightAuthCheck = (async () => {
+      try {
+        if (!get().user) {
+          set({ isLoading: true, error: null });
+        }
+        const data = await api.get('/api/auth/me');
+        if (data?.csrf_token) {
+          setCsrfToken(data.csrf_token);
+        }
+        if (!data?.user) {
+          set({
+            user: null,
+            activeTenant: null,
+            role: null,
+            permissions: null,
+            userTenants: [],
+            limits: null,
+            features: null,
+            isPlatformAdmin: false,
+            isAffiliate: false,
+            affiliateProfile: null,
+            isLoading: false,
+            hasResolvedAuth: true,
+          });
+          return false;
+        }
+        set({
+          user: data.user,
+          activeTenant: data.active_tenant,
+          role: data.role,
+          permissions: data.permissions || null,
+          userTenants: data.user_tenants || [],
+          limits: data.limits,
+          features: data.features,
+          isPlatformAdmin: Boolean(data.is_platform_admin),
+          isAffiliate: Boolean(data.is_affiliate),
+          affiliateProfile: data.affiliate_profile || null,
+          isLoading: false,
+          hasResolvedAuth: true,
+        });
+        return true;
+      } catch {
+        set({
+          user: null,
+          activeTenant: null,
+          role: null,
+          permissions: null,
+          userTenants: [],
+          limits: null,
+          features: null,
+          isPlatformAdmin: false,
+          isAffiliate: false,
+          affiliateProfile: null,
+          isLoading: false,
+          hasResolvedAuth: true,
+        });
+        return false;
+      } finally {
+        inFlightAuthCheck = null;
+      }
+    })();
+
+    return inFlightAuthCheck;
   },
 
   login: async (email, password, rememberMe = true) => {
@@ -105,9 +154,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: data.user,
         activeTenant: data.active_tenant,
         role: data.role,
+        permissions: data.permissions || null,
         userTenants: data.user_tenants || [],
         isPlatformAdmin: Boolean(data.user?.is_platform_admin),
+        isAffiliate: Boolean(data.user?.is_affiliate),
+        affiliateProfile: null,
         isLoading: false,
+        hasResolvedAuth: true,
       });
       // Fetch full limits
       get().checkAuth();
@@ -117,10 +170,48 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
+  affiliateLogin: async (email, password, rememberMe = true) => {
+    set({ isLoading: true, error: null });
+    try {
+      const data = await api.post('/api/affiliate/login', {
+        email,
+        password,
+        remember_me: Boolean(rememberMe),
+      });
+      if (data.csrf_token) {
+        setCsrfToken(data.csrf_token);
+      }
+      set({
+        user: data.user,
+        activeTenant: null,
+        role: null,
+        permissions: null,
+        userTenants: [],
+        limits: null,
+        features: null,
+        isPlatformAdmin: false,
+        isAffiliate: Boolean(data.is_affiliate ?? true),
+        affiliateProfile: data.affiliate_profile || null,
+        isLoading: false,
+        hasResolvedAuth: true,
+      });
+    } catch (err: any) {
+      set({ error: err.message || 'Affiliate login failed', isLoading: false });
+      throw err;
+    }
+  },
+
   register: async (name, email, password, workspace) => {
     set({ isLoading: true, error: null });
     try {
-      const data = await api.post('/api/auth/register', { name, email, password, workspace });
+      const referralCode = getStoredReferralCode();
+      const data = await api.post('/api/auth/register', {
+        name,
+        email,
+        password,
+        workspace,
+        ...(referralCode ? { referral_code: referralCode } : {}),
+      });
       if (data.csrf_token) {
         setCsrfToken(data.csrf_token);
       }
@@ -131,6 +222,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         userTenants: data.user_tenants || [],
         isPlatformAdmin: false,
         isLoading: false,
+        hasResolvedAuth: true,
       });
       get().checkAuth();
     } catch (err: any) {
@@ -188,11 +280,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         user: null,
         activeTenant: null,
         role: null,
+        permissions: null,
         userTenants: [],
         limits: null,
         features: null,
         isPlatformAdmin: false,
+        isAffiliate: false,
+        affiliateProfile: null,
         isLoading: false,
+        hasResolvedAuth: true,
       });
     }
   },

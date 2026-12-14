@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { api } from '../../api/client';
-import { showConfirm, showAlert } from '../../utils/swal';
+import { api, resolveMediaUrl } from '../../api/client';
+import { AppSwal, showConfirm, showAlert } from '../../utils/swal';
 import { TablePagination } from '../../components/TablePagination';
 import {
   Users,
@@ -27,15 +27,34 @@ import {
   RefreshCw,
   Terminal,
   Copy,
-  Check
+  Check,
+  CheckCircle2,
+  XCircle,
+  Eye
 } from 'lucide-react';
 
 export const SuperadminCustomers: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'tenants' | 'termination' | 'invoices' | 'users'>('tenants');
+  const initialTab = (() => {
+    if (typeof window !== 'undefined') {
+      const t = new URLSearchParams(window.location.search).get('tab');
+      if (t === 'approvals' || t === 'termination' || t === 'invoices' || t === 'users') {
+        return t;
+      }
+    }
+    return 'tenants';
+  })();
+
+  const [activeTab, setActiveTab] = useState<'tenants' | 'approvals' | 'termination' | 'invoices' | 'users'>(initialTab);
   const [customers, setCustomers] = useState<any[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
   const [terminationDueList, setTerminationDueList] = useState<any[]>([]);
   const [invoices, setInvoices] = useState<any[]>([]);
+  const [upgradeRequests, setUpgradeRequests] = useState<any[]>([]);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
+  const [approvalsFilter, setApprovalsFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [approvalsPage, setApprovalsPage] = useState(1);
+  const [approvalsPageSize, setApprovalsPageSize] = useState(10);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
   const [users, setUsers] = useState<any[]>([]);
   const [cronInfo, setCronInfo] = useState<any>(null);
   const [evaluating, setEvaluating] = useState(false);
@@ -113,6 +132,8 @@ export const SuperadminCustomers: React.FC = () => {
       setPlans(res.plans || []);
       setTerminationDueList(res.termination_due_list || []);
       setInvoices(res.invoices || []);
+      setUpgradeRequests(res.upgrade_requests || []);
+      setPendingApprovalsCount(Number(res.pending_approvals_count || 0));
       setUsers(res.users || []);
       setCronInfo(res.cron_info || null);
     } catch (err: any) {
@@ -208,7 +229,7 @@ export const SuperadminCustomers: React.FC = () => {
         currency: cycleCurrency,
       });
       setBillingCycleModal({ open: false, tenant: null });
-      setMsg(res.message || 'Billing cycle updated');
+      setMsg(res?.message || 'Billing cycle updated');
       await loadData();
     } catch (err: any) {
       await showAlert('Update Failed', err.message || 'Failed to update billing cycle', 'error');
@@ -251,7 +272,7 @@ export const SuperadminCustomers: React.FC = () => {
         notes: suspendNotes,
       });
       setSuspendModal({ open: false, tenant: null });
-      setMsg(res.message || 'Workspace suspended');
+      setMsg(res?.message || 'Workspace suspended');
       await loadData();
     } catch (err: any) {
       await showAlert('Suspend Failed', err.message || 'Failed to suspend workspace', 'error');
@@ -269,7 +290,7 @@ export const SuperadminCustomers: React.FC = () => {
         extend_until: extendUntil,
       });
       setUnsuspendModal({ open: false, tenant: null });
-      setMsg(res.message || 'Workspace reactivated');
+      setMsg(res?.message || 'Workspace reactivated');
       await loadData();
     } catch (err: any) {
       await showAlert('Reactivation Failed', err.message || 'Failed to unsuspend workspace', 'error');
@@ -279,15 +300,70 @@ export const SuperadminCustomers: React.FC = () => {
   };
 
   const handleMarkTerminationDue = async (tenantId: number) => {
-    const reason = prompt('Reason for marking termination due:', 'Overdue subscription past grace period');
-    if (!reason) return;
+    const { value: reason, isConfirmed } = await AppSwal.fire({
+      title: 'Mark Workspace Termination Due?',
+      input: 'text',
+      inputLabel: 'Reason for flagging termination review',
+      inputValue: 'Overdue subscription past grace period',
+      showCancelButton: true,
+      confirmButtonText: 'Flag Workspace',
+    });
+    if (!isConfirmed || !reason) return;
     try {
       setActionLoading(true);
       const res = await api.post(`/api/platform/tenants/${tenantId}/mark-termination-due`, { reason });
-      setMsg(res.message || 'Workspace marked for termination review');
+      setMsg(res?.message || 'Workspace marked for termination review');
       await loadData();
     } catch (err: any) {
       await showAlert('Action Failed', err.message || 'Failed to mark termination due', 'error');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleApproveUpgradeRequest = async (req: any) => {
+    const confirmed = await showConfirm(
+      `Approve & Upgrade ${req.tenant_name}?`,
+      `Confirm payment (${req.currency || 'INR'} ${Number(req.amount || 0).toLocaleString('en-IN')}, Ref: ${req.transaction_reference}) and immediately upgrade this workspace to ${req.plan_name}?`,
+      'Yes, Approve & Upgrade',
+      false
+    );
+    if (!confirmed) return;
+
+    try {
+      setActionLoading(true);
+      const res = await api.post(`/api/platform/upgrade-requests/${req.id}/approve`, {});
+      setMsg(res?.message || `Approved payment and upgraded ${req.tenant_name} to ${req.plan_name}!`);
+      await loadData();
+    } catch (err: any) {
+      await showAlert('Approval Failed', err.message || 'Failed to approve upgrade request', 'error');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRejectUpgradeRequest = async (req: any) => {
+    const { value: reason, isConfirmed } = await AppSwal.fire({
+      title: `Decline Payment Request?`,
+      text: `Workspace: ${req.tenant_name} • Ref: ${req.transaction_reference}`,
+      input: 'text',
+      inputLabel: 'Reason shown to customer',
+      inputPlaceholder: 'e.g. UTR not received in bank statement',
+      showCancelButton: true,
+      confirmButtonText: 'Reject Request',
+      confirmButtonColor: '#b91c1c',
+    });
+    if (!isConfirmed) return;
+
+    try {
+      setActionLoading(true);
+      const res = await api.post(`/api/platform/upgrade-requests/${req.id}/reject`, {
+        reason: reason || 'Payment reference could not be verified.',
+      });
+      setMsg(res?.message || 'Manual payment request rejected.');
+      await loadData();
+    } catch (err: any) {
+      await showAlert('Rejection Failed', err.message || 'Failed to reject request', 'error');
     } finally {
       setActionLoading(false);
     }
@@ -297,7 +373,7 @@ export const SuperadminCustomers: React.FC = () => {
     try {
       setActionLoading(true);
       const res = await api.post(`/api/platform/tenants/${tenantId}/dismiss-termination-due`, {});
-      setMsg(res.message || 'Workspace dismissed from termination review');
+      setMsg(res?.message || 'Workspace dismissed from termination review');
       await loadData();
     } catch (err: any) {
       await showAlert('Dismiss Failed', err.message || 'Failed to dismiss', 'error');
@@ -321,7 +397,7 @@ export const SuperadminCustomers: React.FC = () => {
       });
       setTerminateModal({ open: false, tenant: null });
       setConfirmSlugInput('');
-      setMsg(res.message || 'Workspace terminated');
+      setMsg(res?.message || 'Workspace terminated');
       await loadData();
     } catch (err: any) {
       await showAlert('Termination Failed', err.message || 'Failed to terminate workspace', 'error');
@@ -462,6 +538,22 @@ export const SuperadminCustomers: React.FC = () => {
           }`}
         >
           Workspaces ({customers.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('approvals')}
+          className={`pb-3 border-b-2 transition whitespace-nowrap flex items-center gap-1.5 ${
+            activeTab === 'approvals'
+              ? 'border-[#b45309] text-[#b45309] font-bold'
+              : 'border-transparent text-[#5d5f60] hover:text-[#131416]'
+          }`}
+        >
+          <span>Payment Approvals</span>
+          {pendingApprovalsCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-[#fef3c7] text-[#b45309] border border-[#fcd34d] font-bold">
+              {pendingApprovalsCount}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -732,6 +824,176 @@ export const SuperadminCustomers: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* TAB: PAYMENT APPROVALS */}
+      {activeTab === 'approvals' && (() => {
+        const filteredApprovals = upgradeRequests.filter(
+          (r) => approvalsFilter === 'all' || r.status === approvalsFilter
+        );
+        const paginatedApprovals = filteredApprovals.slice(
+          (approvalsPage - 1) * approvalsPageSize,
+          approvalsPage * approvalsPageSize
+        );
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-3.5 rounded-xl bg-[#fffbeb] border border-[#fde68a] text-xs text-[#92400e] flex-1">
+                <strong>Manual Payment Verification Queue:</strong> Customers who pay via UPI QR Code or Bank Wire submit their UTR/reference here. Their plan remains locked until you click <strong>Approve & Upgrade</strong>.
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(['all', 'pending', 'approved', 'rejected'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setApprovalsFilter(st);
+                      setApprovalsPage(1);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize border transition ${
+                      approvalsFilter === st
+                        ? 'bg-[#1d5fd6] text-white border-[#1d5fd6]'
+                        : 'bg-white text-[#5d5f60] border-[#e2e5e9] hover:bg-[#f8fafc]'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#e2e5e9] rounded-2xl overflow-hidden shadow-xs">
+              {filteredApprovals.length === 0 ? (
+                <div className="p-12 text-center text-[#5d5f60] space-y-2">
+                  <CheckCircle className="w-8 h-8 text-[#2f7a45] mx-auto opacity-70" />
+                  <p className="text-xs font-semibold text-[#131416]">No payment verification requests found</p>
+                  <p className="text-[11px]">Manual UPI QR and Bank Transfer confirmations will appear here.</p>
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs text-[#5d5f60]">
+                      <thead>
+                        <tr className="border-b border-[#e2e5e9] bg-[#f8fafc] text-[11px] font-bold text-[#131416]">
+                          <th className="py-3 px-4">Workspace & Requester</th>
+                          <th className="py-3 px-4">Requested Plan</th>
+                          <th className="py-3 px-4">Method & UTR Reference</th>
+                          <th className="py-3 px-4">Proof / Notes</th>
+                          <th className="py-3 px-4">Status</th>
+                          <th className="py-3 px-4 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#edf0f3]">
+                        {paginatedApprovals.map((req) => (
+                          <tr key={req.id} className="hover:bg-[#f8fafc] transition">
+                            <td className="py-3.5 px-4">
+                              <div className="font-bold text-[#131416]">{req.tenant_name}</div>
+                              <div className="text-[11px] text-[#5d5f60]">
+                                {req.user_name} ({req.user_email})
+                              </div>
+                              <div className="text-[10px] text-[#8c919a]">
+                                {req.created_at ? new Date(req.created_at).toLocaleString() : ''}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-bold text-[#131416]">{req.plan_name}</div>
+                              <div className="text-[11px] font-semibold text-[#1d5fd6]">
+                                {req.currency || 'INR'} {Number(req.amount || 0).toLocaleString('en-IN')} ({req.billing_interval})
+                              </div>
+                              {req.promo_code && (
+                                <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-[#dcfce7] text-[#166534] border border-[#bbf7d0] font-mono text-[10px] font-bold">
+                                  Promo: {req.promo_code} (-{req.currency || 'INR'} {Number(req.discount_amount || 0).toLocaleString('en-IN')})
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="capitalize font-semibold text-[#131416]">
+                                {req.payment_method === 'manual_custom' ? 'UPI QR / Offline' : req.payment_method?.replace('_', ' ')}
+                              </div>
+                              <code className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-[#f8fafc] border border-[#e2e5e9] font-mono text-[11px] text-[#131416]">
+                                {req.transaction_reference}
+                              </code>
+                            </td>
+                            <td className="py-3.5 px-4 max-w-[220px]">
+                              {req.proof_image_url && (
+                                <button
+                                  type="button"
+                                  onClick={() => setProofPreviewUrl(req.proof_image_url)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[#e2e5e9] bg-white hover:bg-[#eef4ff] text-[#1d5fd6] text-[11px] font-semibold mb-1"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>View Receipt</span>
+                                </button>
+                              )}
+                              {req.customer_notes && (
+                                <p className="text-[11px] text-[#5d5f60] line-clamp-2">{req.customer_notes}</p>
+                              )}
+                              {req.admin_notes && req.status !== 'pending' && (
+                                <p className="text-[10px] text-[#8c919a] mt-0.5 italic">Admin: {req.admin_notes}</p>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${
+                                  req.status === 'approved'
+                                    ? 'bg-[#dcfae5] text-[#166534] border border-[#bbf7d0]'
+                                    : req.status === 'pending'
+                                    ? 'bg-[#fef3c7] text-[#b45309] border border-[#fcd34d]'
+                                    : req.status === 'rejected'
+                                    ? 'bg-[#fee2e2] text-[#991b1b] border border-[#fecaca]'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {req.status}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-right">
+                              {req.status === 'pending' ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={actionLoading}
+                                    onClick={() => handleApproveUpgradeRequest(req)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#166534] hover:bg-[#14532d] text-white text-[11px] font-semibold transition disabled:opacity-50"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>Approve & Upgrade</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={actionLoading}
+                                    onClick={() => handleRejectUpgradeRequest(req)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#fecaca] bg-[#fef2f2] hover:bg-[#fee2e2] text-[#991b1b] text-[11px] font-semibold transition disabled:opacity-50"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>Reject</span>
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-[#8c919a]">
+                                  {req.reviewer_name ? `By ${req.reviewer_name}` : 'Reviewed'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <TablePagination
+                    currentPage={approvalsPage}
+                    totalItems={filteredApprovals.length}
+                    pageSize={approvalsPageSize}
+                    onPageChange={setApprovalsPage}
+                    onPageSizeChange={setApprovalsPageSize}
+                    pageSizeOptions={[10, 25, 50]}
+                    itemLabel="payment requests"
+                  />
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TAB 2: TERMINATION DUE QUEUE */}
       {activeTab === 'termination' && (
@@ -1678,6 +1940,36 @@ export const SuperadminCustomers: React.FC = () => {
               >
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Proof Image Lightbox */}
+      {proofPreviewUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60"
+          onClick={() => setProofPreviewUrl(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-[#e2e5e9] max-w-lg w-full p-4 space-y-3 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#edf0f3] pb-2">
+              <h4 className="text-xs font-bold text-[#131416]">Customer Payment Proof Screenshot</h4>
+              <button
+                type="button"
+                onClick={() => setProofPreviewUrl(null)}
+                className="p-1 rounded-lg text-[#5d5f60] hover:bg-[#f8fafc]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-[#f8fafc] rounded-xl p-2 flex items-center justify-center max-h-[70vh] overflow-auto">
+              <img
+                src={resolveMediaUrl(proofPreviewUrl)}
+                alt="Payment Receipt"
+                className="max-w-full max-h-[65vh] object-contain rounded-lg"
+              />
             </div>
           </div>
         </div>

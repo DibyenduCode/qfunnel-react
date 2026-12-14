@@ -62,11 +62,30 @@ export interface TenantMembership {
   id: number;
   tenant_id: number;
   user_id: number;
-  role: 'owner' | 'admin' | 'editor' | 'analyst';
+  role: 'owner' | 'admin' | 'editor' | 'analyst' | 'telecaller';
   tenant_name?: string;
   tenant_slug?: string;
   tenant_logo_url?: string | null;
   tenant_status?: string;
+}
+
+export interface WorkspacePermissions {
+  can_manage_workspace: boolean;
+  can_manage_team: boolean;
+  can_manage_settings: boolean;
+  can_manage_billing: boolean;
+  can_change_password: boolean;
+  can_view_dashboard: boolean;
+  can_view_funnels: boolean;
+  can_view_templates: boolean;
+  can_create_funnel: boolean;
+  can_edit_funnel: boolean;
+  can_publish_funnel: boolean;
+  can_delete_funnel: boolean;
+  can_view_submissions: boolean;
+  can_edit_submissions: boolean;
+  can_export_submissions: boolean;
+  can_view_analytics: boolean;
 }
 
 export interface PlanLimits {
@@ -78,6 +97,7 @@ export interface PlanLimits {
   status?: string;
   current_funnels?: number;
   current_team_members?: number;
+  current_submissions_this_month?: number;
 }
 
 export interface PlanFeatures {

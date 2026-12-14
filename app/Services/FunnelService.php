@@ -117,7 +117,7 @@ class FunnelService
             'redirect_delay_seconds' => 3,
         ]);
 
-        return Database::transaction(function () use ($tenantId, $name, $slug, $description, $funnelMode, $settings, $userId) {
+        return Database::transaction(function () use ($tenantId, $name, $slug, $description, $funnelMode, $settings, $userId, $data) {
             Database::execute(
                 "INSERT INTO funnels (tenant_id, name, slug, description, funnel_mode, status, settings_json, created_by) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)",
                 [$tenantId, $name, $slug, $description, $funnelMode, $settings, $userId]

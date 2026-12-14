@@ -34,6 +34,26 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: '../public/dist',
     emptyOutDir: true,
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('@xyflow')) return 'vendor-flow';
+            if (id.includes('chart.js') || id.includes('react-chartjs-2')) return 'vendor-charts';
+            if (id.includes('sweetalert2')) return 'vendor-swal';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            if (
+              id.includes('react-dom') ||
+              id.includes('react-router') ||
+              id.includes('@tanstack/react-query') ||
+              id.includes('zustand')
+            ) {
+              return 'vendor-react';
+            }
+          }
+        },
+      },
+    },
   },
 }));

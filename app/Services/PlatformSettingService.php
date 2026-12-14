@@ -86,6 +86,48 @@ class PlatformSettingService
         return array_replace_recursive($defaults, $saved);
     }
 
+    /**
+     * Sanitized payment gateway configuration safe to expose to workspace billing UI.
+     * Never exposes secret keys, webhook secrets, or client secrets.
+     */
+    public static function getPublicPaymentGateways(): array
+    {
+        $gw = self::getPaymentGateways();
+        return [
+            'stripe' => [
+                'enabled' => !empty($gw['stripe']['enabled']) && !empty($gw['stripe']['publishable_key']) && !empty($gw['stripe']['secret_key']),
+                'mode' => $gw['stripe']['mode'] ?? 'test',
+                'publishable_key' => $gw['stripe']['publishable_key'] ?? '',
+            ],
+            'paypal' => [
+                'enabled' => !empty($gw['paypal']['enabled']) && !empty($gw['paypal']['client_id']) && !empty($gw['paypal']['client_secret']),
+                'mode' => $gw['paypal']['mode'] ?? 'sandbox',
+            ],
+            'razorpay' => [
+                'enabled' => !empty($gw['razorpay']['enabled']) && !empty($gw['razorpay']['key_id']) && !empty($gw['razorpay']['key_secret']),
+                'key_id' => $gw['razorpay']['key_id'] ?? '',
+            ],
+            'cashfree' => [
+                'enabled' => !empty($gw['cashfree']['enabled']) && !empty($gw['cashfree']['app_id']) && !empty($gw['cashfree']['secret_key']),
+                'mode' => $gw['cashfree']['mode'] ?? 'sandbox',
+            ],
+            'bank_transfer' => [
+                'enabled' => !empty($gw['bank_transfer']['enabled']),
+                'bank_name' => $gw['bank_transfer']['bank_name'] ?? '',
+                'account_holder' => $gw['bank_transfer']['account_holder'] ?? '',
+                'account_number' => $gw['bank_transfer']['account_number'] ?? '',
+                'routing_code' => $gw['bank_transfer']['routing_code'] ?? '',
+                'instructions' => $gw['bank_transfer']['instructions'] ?? '',
+            ],
+            'manual_custom' => [
+                'enabled' => !empty($gw['manual_custom']['enabled']),
+                'title' => $gw['manual_custom']['title'] ?? 'Offline / UPI / QR Payment',
+                'instructions' => $gw['manual_custom']['instructions'] ?? '',
+                'qr_code_url' => $gw['manual_custom']['qr_code_url'] ?? '',
+            ],
+        ];
+    }
+
     public static function getDefaultCurrency(): string
     {
         return (string) self::get('default_currency', 'INR');

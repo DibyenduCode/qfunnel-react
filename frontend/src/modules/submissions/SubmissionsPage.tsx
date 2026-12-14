@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { Submission, LeadStage } from '../../types';
 import { useAuthStore } from '../../store/authStore';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 import { UpgradeModal } from '../../components/UpgradeModal';
 import { ProFeatureTooltip } from '../../components/ProFeatureTooltip';
 import { showConfirm, showAlert } from '../../utils/swal';
@@ -48,12 +49,15 @@ interface SubmissionsResponse {
 }
 
 export const SubmissionsPage: React.FC = () => {
-  const { features, isPlatformAdmin, activeTenant, limits } = useAuthStore();
+  const { features, isPlatformAdmin, role, permissions, activeTenant, limits } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const canEditSubmissions = perms.can_edit_submissions;
+  const canManageWorkspace = perms.can_manage_workspace;
   const [searchParams, setSearchParams] = useSearchParams();
   const currentTab = (searchParams.get('tab') as 'qualified' | 'all' | 'abandoned') || 'qualified';
 
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
-  const canExportCsv = Boolean(features?.csv_export || isPlatformAdmin);
+  const canExportCsv = Boolean((features?.csv_export || isPlatformAdmin) && perms.can_export_submissions);
 
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [counts, setCounts] = useState({ all: 0, qualified: 0, abandoned: 0 });
@@ -363,17 +367,19 @@ export const SubmissionsPage: React.FC = () => {
         {/* Right Side Utility Controls */}
         <div className="flex items-center gap-2 self-start sm:self-auto">
           {/* Manage Custom Lead Stages Button */}
-          <button
-            type="button"
-            onClick={() => setIsStagesModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[#e8eaec] bg-white text-xs font-medium text-[#131416] hover:bg-[#f4f6f8] transition-colors"
-          >
-            <Settings2 className="w-3.5 h-3.5 text-[#5d5f60]" />
-            <span>Customize Lead Stages</span>
-          </button>
+          {canManageWorkspace && (
+            <button
+              type="button"
+              onClick={() => setIsStagesModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[#e8eaec] bg-white text-xs font-medium text-[#131416] hover:bg-[#f4f6f8] transition-colors"
+            >
+              <Settings2 className="w-3.5 h-3.5 text-[#5d5f60]" />
+              <span>Customize Lead Stages</span>
+            </button>
+          )}
 
           {/* Export CSV Button */}
-          {canExportCsv ? (
+          {perms.can_export_submissions && (canExportCsv ? (
             <a
               href={`/admin/submissions/export?tab=${currentTab}${selectedFunnel ? `&funnel_id=${selectedFunnel}` : ''}${selectedDateRange ? `&date_range=${selectedDateRange}` : ''}`}
               download
@@ -396,7 +402,7 @@ export const SubmissionsPage: React.FC = () => {
                 </span>
               </button>
             </ProFeatureTooltip>
-          )}
+          ))}
         </div>
       </div>
 
@@ -476,7 +482,7 @@ export const SubmissionsPage: React.FC = () => {
       </div>
 
       {/* Bulk Action Bar (Visible when rows are selected) */}
-      {selectedIds.length > 0 && (
+      {canEditSubmissions && selectedIds.length > 0 && (
         <div className="bg-[#131416] text-white rounded-[8px] p-2.5 px-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs">
             <span className="w-2 h-2 rounded-full bg-[#1e7b4f]" />
@@ -495,7 +501,7 @@ export const SubmissionsPage: React.FC = () => {
                   Move to: {st.name}
                 </option>
               ))}
-              <option value="delete">Delete Selected</option>
+              {canManageWorkspace && <option value="delete">Delete Selected</option>}
             </select>
 
             <button
@@ -556,16 +562,18 @@ export const SubmissionsPage: React.FC = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#f0f1f2] bg-[#f9fbfc] text-xs font-medium text-[#5d5f60]">
-                  <th className="py-2.5 px-3 w-10 text-center">
-                    <input
-                      type="checkbox"
-                      checked={
-                        submissions.length > 0 && selectedIds.length === submissions.length
-                      }
-                      onChange={handleToggleSelectAll}
-                      className="w-3.5 h-3.5 rounded text-[#004cfd] accent-[#004cfd] border-[#cdced1]"
-                    />
-                  </th>
+                  {canEditSubmissions && (
+                    <th className="py-2.5 px-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={
+                          submissions.length > 0 && selectedIds.length === submissions.length
+                        }
+                        onChange={handleToggleSelectAll}
+                        className="w-3.5 h-3.5 rounded text-[#004cfd] accent-[#004cfd] border-[#cdced1]"
+                      />
+                    </th>
+                  )}
                   <th className="py-2.5 px-3 min-w-[200px]">Lead & Contact</th>
                   <th className="py-2.5 px-3 min-w-[170px]">Funnel & Key Answers</th>
                   <th className="py-2.5 px-3 min-w-[110px]">Instant Quote</th>
@@ -602,14 +610,16 @@ export const SubmissionsPage: React.FC = () => {
                       }`}
                     >
                       {/* Checkbox */}
-                      <td className="py-2.5 px-3 text-center">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => handleToggleRow(sub.id)}
-                          className="w-3.5 h-3.5 rounded text-[#004cfd] accent-[#004cfd] border-[#cdced1]"
-                        />
-                      </td>
+                      {canEditSubmissions && (
+                        <td className="py-2.5 px-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleToggleRow(sub.id)}
+                            className="w-3.5 h-3.5 rounded text-[#004cfd] accent-[#004cfd] border-[#cdced1]"
+                          />
+                        </td>
+                      )}
 
                       {/* Lead Name & Contact Details */}
                       <td className="py-2.5 px-3">
@@ -735,7 +745,10 @@ export const SubmissionsPage: React.FC = () => {
                         <select
                           value={currentLeadStatus}
                           onChange={(e) => handleStageChange(sub.id, e.target.value)}
-                          className={`h-7 px-2.5 rounded-lg border text-xs cursor-pointer focus:outline-none transition ${getStageBadgeStyle(currentLeadStatus)}`}
+                          disabled={!canEditSubmissions}
+                          className={`h-7 px-2.5 rounded-lg border text-xs focus:outline-none transition ${
+                            canEditSubmissions ? 'cursor-pointer' : 'cursor-default opacity-85'
+                          } ${getStageBadgeStyle(currentLeadStatus)}`}
                         >
                           {leadStages.map((st) => (
                             <option key={st.id || st.slug} value={st.slug} className="bg-white text-[#131416]">

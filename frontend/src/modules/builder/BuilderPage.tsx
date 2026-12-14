@@ -17,6 +17,9 @@ import {
 import '@xyflow/react/dist/style.css';
 
 import { api } from '../../api/client';
+import { useAuthStore } from '../../store/authStore';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 import { StartNode } from './nodes/StartNode';
 import { FormNode } from './nodes/FormNode';
 import { QuestionNode } from './nodes/QuestionNode';
@@ -52,6 +55,9 @@ interface QuickAddState {
 
 const BuilderInner: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const { role, isPlatformAdmin, permissions } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const isReadOnly = !perms.can_edit_funnel;
   const { screenToFlowPosition, fitView, zoomIn, zoomOut } = useReactFlow();
 
   const [funnel, setFunnel] = useState<any>(null);
@@ -174,8 +180,12 @@ const BuilderInner: React.FC = () => {
   );
 
   useEffect(() => {
-    loadGraph();
-  }, [id]);
+    if (perms.can_view_funnels) {
+      loadGraph();
+    } else {
+      setLoading(false);
+    }
+  }, [id, perms.can_view_funnels]);
 
   // Reset just-saved success indicator when user makes new edits
   useEffect(() => {
@@ -907,7 +917,9 @@ const BuilderInner: React.FC = () => {
       // 1. Save Canvas: Ctrl+S or Cmd+S (Always intercepted globally)
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        handleSaveGraph();
+        if (!isReadOnly) {
+          handleSaveGraph();
+        }
         return;
       }
 
@@ -937,6 +949,10 @@ const BuilderInner: React.FC = () => {
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
         setShowShortcutsModal((prev) => !prev);
+        return;
+      }
+
+      if (isReadOnly) {
         return;
       }
 
@@ -1153,6 +1169,18 @@ const BuilderInner: React.FC = () => {
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId);
 
+  if (!perms.can_view_funnels) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-6">
+        <AccessRestrictedCard
+          title="Funnel Builder Restricted"
+          description="Your current role is scoped to Leads & Submissions only and does not include funnel builder access."
+          role={role}
+        />
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="flex-1 h-screen flex items-center justify-center bg-[#f9fbfc]">
@@ -1191,6 +1219,7 @@ const BuilderInner: React.FC = () => {
         onTogglePalette={() => setIsPaletteOpen((prev) => !prev)}
         onOpenTemplates={handleOpenTemplateModal}
         onOpenShortcuts={() => setShowShortcutsModal(true)}
+        readOnly={isReadOnly}
       />
 
       {/* Floating Canvas Notification Pill (Zero Layout Shift) */}
@@ -1251,33 +1280,41 @@ const BuilderInner: React.FC = () => {
       {/* Main Workspace Layout (Left Palette + Center Canvas + Right Inspector) */}
       <div className="flex-1 flex overflow-hidden p-2 gap-3 relative">
         {/* 1. Left Collapsible Node Library Palette */}
-        <NodePalette
-          isOpen={isPaletteOpen}
-          onToggle={() => setIsPaletteOpen((prev) => !prev)}
-          onAddNode={(type, subType) => handleAddNode(type, subType)}
-        />
+        {!isReadOnly && (
+          <NodePalette
+            isOpen={isPaletteOpen}
+            onToggle={() => setIsPaletteOpen((prev) => !prev)}
+            onAddNode={(type, subType) => handleAddNode(type, subType)}
+          />
+        )}
 
         {/* 2. Center React Flow Canvas (Flat well #f4f6f8) */}
         <div
           className="flex-1 h-full relative bg-[#f4f6f8] rounded-[16px] border border-[#e8eaec] overflow-hidden"
-          onDragOver={onDragOver}
-          onDrop={onDrop}
+          onDragOver={isReadOnly ? undefined : onDragOver}
+          onDrop={isReadOnly ? undefined : onDrop}
         >
           <ReactFlow
             nodes={nodes}
             edges={edges}
+            nodesDraggable={!isReadOnly}
+            nodesConnectable={!isReadOnly}
             onNodesChange={(changes) => {
+              if (isReadOnly) return;
               onNodesChange(changes);
               setIsDirty(true);
             }}
             onEdgesChange={(changes) => {
+              if (isReadOnly) return;
               onEdgesChange(changes);
               setIsDirty(true);
             }}
-            onNodeDragStart={() => pushHistory()}
-            onConnect={onConnect}
-            onConnectEnd={onConnectEnd}
-            onNodeClick={onNodeClick}
+            onNodeDragStart={() => {
+              if (!isReadOnly) pushHistory();
+            }}
+            onConnect={isReadOnly ? undefined : onConnect}
+            onConnectEnd={isReadOnly ? undefined : onConnectEnd}
+            onNodeClick={isReadOnly ? undefined : onNodeClick}
             onPaneClick={onPaneClick}
             nodeTypes={nodeTypes}
             fitView
@@ -1390,7 +1427,7 @@ const BuilderInner: React.FC = () => {
         </div>
 
         {/* 4. Right Property Inspector Drawer */}
-        {selectedNode && (
+        {!isReadOnly && selectedNode && (
           <NodeInspector
             node={selectedNode}
             onUpdate={handleUpdateNode}

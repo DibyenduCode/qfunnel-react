@@ -18,9 +18,13 @@ import {
   Mail
 } from 'lucide-react';
 import { ProFeatureTooltip } from '../../components/ProFeatureTooltip';
+import { AccessRestrictedCard } from '../../components/AccessRestrictedCard';
+import { resolveWorkspacePermissions } from '../../utils/permissions';
 
 export const TeamPage: React.FC = () => {
-  const { limits, isPlatformAdmin, refreshLimits } = useAuthStore();
+  const { limits, isPlatformAdmin, role, permissions, refreshLimits } = useAuthStore();
+  const perms = resolveWorkspacePermissions(role, isPlatformAdmin, permissions);
+  const canManageTeam = perms.can_manage_team;
   const [members, setMembers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -52,8 +56,12 @@ export const TeamPage: React.FC = () => {
   );
 
   useEffect(() => {
-    loadTeam();
-  }, []);
+    if (canManageTeam) {
+      loadTeam();
+    } else {
+      setLoading(false);
+    }
+  }, [canManageTeam]);
 
   const loadTeam = async () => {
     try {
@@ -118,6 +126,16 @@ export const TeamPage: React.FC = () => {
       await showAlert('Removal Failed', err.message || 'Failed to remove member', 'error');
     }
   };
+
+  if (!canManageTeam) {
+    return (
+      <AccessRestrictedCard
+        title="Team Management Restricted"
+        description="Only the workspace owner can view, invite, or manage workspace team members."
+        role={role}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -202,6 +220,7 @@ export const TeamPage: React.FC = () => {
                       <option value="admin">Admin</option>
                       <option value="editor">Editor</option>
                       <option value="analyst">Analyst</option>
+                      <option value="telecaller">Telecaller</option>
                     </select>
                   </td>
 
@@ -273,9 +292,10 @@ export const TeamPage: React.FC = () => {
                   onChange={(e) => setInviteRole(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-[#e8eaec] text-xs text-[#131416] bg-white focus:outline-none focus:border-[#004cfd]"
                 >
-                  <option value="editor">Editor (Can edit funnels & view leads)</option>
-                  <option value="admin">Admin (Can manage team & settings)</option>
-                  <option value="analyst">Analyst (Read-only access to analytics)</option>
+                  <option value="editor">Editor (Can edit & publish funnels, manage leads)</option>
+                  <option value="admin">Admin (Can manage funnels, leads, billing & webhooks)</option>
+                  <option value="analyst">Analyst (Read-only analytics, funnels & leads)</option>
+                  <option value="telecaller">Telecaller (View leads & change lead status only)</option>
                 </select>
               </div>
 
