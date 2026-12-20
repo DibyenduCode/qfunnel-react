@@ -58,6 +58,7 @@ const HomePricingCard: React.FC<{ p: any; count: number; user: any }> = React.me
     { key: 'csv_export', label: '1-Click CSV Lead Export' },
     { key: 'api_access', label: 'Developer REST API Keys' },
     { key: 'funnel_cloning', label: '1-Click Funnel Clone' },
+    { key: 'funnel_insights_analytics', label: 'Statistical Insights & Charts' },
   ];
 
   return (
@@ -154,7 +155,9 @@ const HomePricingCard: React.FC<{ p: any; count: number; user: any }> = React.me
           </li>
 
           {premiumFeatures.map(({ key, label }) => {
-            const enabled = Boolean(feats[key]) || isPro || (isLifetime && ['white_label', 'calculator_mode', 'csv_export', 'funnel_cloning'].includes(key));
+            const enabled = feats[key] !== undefined
+              ? Boolean(feats[key])
+              : (isPro || (isLifetime && ['white_label', 'calculator_mode', 'csv_export', 'funnel_cloning', 'funnel_insights_analytics'].includes(key)));
             if (!enabled) return null;
             return (
               <li key={key} className="flex items-center gap-2">

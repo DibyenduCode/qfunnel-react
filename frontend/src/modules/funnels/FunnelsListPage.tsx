@@ -24,7 +24,8 @@ import {
   Loader2,
   AlertTriangle,
   Lock,
-  Sparkles
+  Sparkles,
+  BarChart3
 } from 'lucide-react';
 
 export const FunnelsListPage: React.FC = () => {
@@ -381,6 +382,15 @@ export const FunnelsListPage: React.FC = () => {
 
               <div className="pt-3 border-t border-[#f0f1f2] flex items-center justify-between">
                 <div className="flex items-center gap-1">
+                  {perms.can_view_analytics && (
+                    <Link
+                      to={`/admin/analytics?funnel_id=${f.id}`}
+                      className="p-1.5 text-[#5d5f60] hover:text-[#1d5fd6] rounded-lg hover:bg-[#dcf1ff]/40 transition"
+                      title="Funnel Insights & Lead Preferences"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                    </Link>
+                  )}
                   {perms.can_edit_funnel && (
                     <Link
                       to={`/admin/funnels/${f.id}/settings`}

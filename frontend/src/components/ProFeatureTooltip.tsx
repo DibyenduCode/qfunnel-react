@@ -33,6 +33,10 @@ export const FEATURE_DESCRIPTIONS: Record<string, { title: string; desc: string 
     title: 'Bottleneck & Drop-Off Analytics',
     desc: 'Visual step drop-off funnels pinpointing the exact question node where visitors abandon your quiz.',
   },
+  funnel_insights_analytics: {
+    title: 'Funnel Statistical Insights & Preference Charts',
+    desc: 'See exact % of leads per option, slider histograms, form field breakdowns, quote brackets & summary CSV export.',
+  },
   api_access: {
     title: 'Developer REST API',
     desc: 'Programmatic API tokens to query funnels, fetch submission records, and automate workspace workflows.',

@@ -77,6 +77,8 @@ $router->group([AuthMiddleware::class, CsrfMiddleware::class], function (Router 
         // Dashboard & Analytics
         $router->get('/api/dashboard', [ApiSpaController::class, 'dashboard']);
         $router->get('/api/analytics', [ApiSpaController::class, 'analytics']);
+        $router->get('/api/analytics/export', [ApiSpaController::class, 'exportAnalytics']);
+        $router->get('/admin/analytics/export', [ApiSpaController::class, 'exportAnalytics']);
 
         // Funnels CRUD, Graph & Visual Builder
         $router->get('/api/funnels', [ApiSpaController::class, 'funnels']);

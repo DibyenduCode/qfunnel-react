@@ -42,7 +42,7 @@ export const StartNode = memo(({ data, selected }: NodeProps) => {
           type="source"
           position={Position.Right}
           id="output"
-          className="!w-3 !h-3 !bg-[#2f7a45] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform !-right-1.5"
+          className="!bg-[#2f7a45] !-right-1.5"
         />
       </div>
     </div>

@@ -19,7 +19,7 @@ export const BookingNode = memo(({ data, selected }: NodeProps) => {
         type="target"
         position={Position.Left}
         id="input"
-        className="!w-3 !h-3 !bg-[#0f766e] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform"
+        className="!bg-[#0f766e]"
       />
 
       {/* Header */}
@@ -77,7 +77,7 @@ export const BookingNode = memo(({ data, selected }: NodeProps) => {
           type="source"
           position={Position.Right}
           id="output"
-          className="!w-3 !h-3 !bg-[#004cfd] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform"
+          className="!bg-[#004cfd]"
         />
       </div>
     </div>

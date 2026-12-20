@@ -29,6 +29,17 @@ interface FeatureMeta {
   description: string;
 }
 
+const isDefaultAllInclusivePlan = (p: any): boolean => {
+  const slug = String(p?.slug || '').toLowerCase();
+  return (
+    ['pro', 'enterprise', 'lifetime', 'lifetime-pro-deal'].includes(slug) ||
+    slug.includes('lifetime') ||
+    slug.includes('pro') ||
+    slug.includes('enterprise') ||
+    p?.billing_interval === 'lifetime'
+  );
+};
+
 const formatIntervalLabel = (interval?: string) => {
   switch (interval) {
     case 'lifetime':
@@ -176,9 +187,9 @@ export const SuperadminPlans: React.FC = () => {
 
     const feats = typeof p.features_json === 'string' ? JSON.parse(p.features_json || '{}') : (p.features_json || {});
     const featState: Record<string, boolean> = {};
-    const isPro = ['pro', 'enterprise'].includes(p.slug);
+    const isAllInclusive = isDefaultAllInclusivePlan(p);
     Object.keys(featureCatalog).forEach((k) => {
-      featState[k] = feats[k] !== undefined ? Boolean(feats[k]) : (isPro || !featureCatalog[k].is_premium);
+      featState[k] = feats[k] !== undefined ? Boolean(feats[k]) : (isAllInclusive || !featureCatalog[k].is_premium);
     });
     setSelectedFeatures(featState);
 
@@ -365,11 +376,11 @@ export const SuperadminPlans: React.FC = () => {
         {plans.map((p) => {
           const limits = typeof p.limits_json === 'string' ? JSON.parse(p.limits_json || '{}') : (p.limits_json || {});
           const features = typeof p.features_json === 'string' ? JSON.parse(p.features_json || '{}') : (p.features_json || {});
-          const isPro = ['pro', 'enterprise'].includes(p.slug);
+          const isAllInclusive = isDefaultAllInclusivePlan(p);
 
           let unlockedCount = 0;
           Object.keys(featureCatalog).forEach((k) => {
-            if (features[k] || (isPro && features[k] === undefined)) {
+            if (features[k] !== undefined ? Boolean(features[k]) : isAllInclusive) {
               unlockedCount++;
             }
           });
@@ -579,8 +590,8 @@ export const SuperadminPlans: React.FC = () => {
                   </td>
                   {plans.map((p) => {
                     const feats = typeof p.features_json === 'string' ? JSON.parse(p.features_json || '{}') : (p.features_json || {});
-                    const isPro = ['pro', 'enterprise'].includes(p.slug);
-                    const isEnabled = feats[fKey] !== undefined ? Boolean(feats[fKey]) : (isPro || !fMeta.is_premium);
+                    const isAllInclusive = isDefaultAllInclusivePlan(p);
+                    const isEnabled = feats[fKey] !== undefined ? Boolean(feats[fKey]) : (isAllInclusive || !fMeta.is_premium);
 
                     return (
                       <td key={p.id} className="py-3 px-4 text-center">
@@ -886,7 +897,7 @@ export const SuperadminPlans: React.FC = () => {
                 </p>
               </div>
 
-              {/* 6 High-Impact Premium Capabilities */}
+              {/* High-Impact Premium Capabilities */}
               <div className="space-y-3">
                 <div>
                   <span className="text-xs font-bold text-[#131416] block">Premium Upgrade Capabilities</span>

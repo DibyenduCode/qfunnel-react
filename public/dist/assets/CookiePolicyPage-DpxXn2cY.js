@@ -1,0 +1,1 @@
+import{j as o}from"./vendor-react-Bl_RVrR6.js";import{DynamicLegalPage as i}from"./DynamicLegalPage-CjyIwNw4.js";import"./index-B4BRTZHe.js";import"./vendor-icons-BmTmD_Ju.js";const p=()=>o.jsx(i,{defaultSlug:"cookie-policy"});export{p as CookiePolicyPage};

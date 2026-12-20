@@ -42,7 +42,7 @@ export const VideoGateNode = memo(({ data, selected }: NodeProps) => {
         type="target"
         position={Position.Left}
         id="input"
-        className="!w-3 !h-3 !bg-[#c41c29] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform"
+        className="!bg-[#c41c29]"
       />
 
       {/* Header */}
@@ -143,7 +143,7 @@ export const VideoGateNode = memo(({ data, selected }: NodeProps) => {
           type="source"
           position={Position.Right}
           id="output"
-          className="!w-3 !h-3 !bg-[#c41c29] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform !-right-1.5"
+          className="!bg-[#c41c29] !-right-1.5"
         />
       </div>
     </div>

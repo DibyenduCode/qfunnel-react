@@ -369,5 +369,45 @@ td.num, th.num {
   }
 }
 
+/* Visual Funnel Builder: Steady connector ports with generous invisible drag target */
+.react-flow__handle {
+  width: 14px !important;
+  height: 14px !important;
+  border-radius: 9999px !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 0 1px rgba(19, 20, 22, 0.14), 0 1px 2px rgba(19, 20, 22, 0.12);
+  cursor: crosshair !important;
+  transition: box-shadow 140ms ease, filter 140ms ease;
+}
+
+.react-flow__handle::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+.react-flow__handle:hover {
+  box-shadow: 0 0 0 4px rgba(29, 95, 214, 0.24), 0 1px 3px rgba(19, 20, 22, 0.18);
+  filter: brightness(1.06);
+}
+
+.react-flow__handle.connectingto,
+.react-flow__handle.connectingfrom,
+.react-flow__handle.valid {
+  box-shadow: 0 0 0 5px rgba(29, 95, 214, 0.3);
+}
+
+.react-flow__edge-path {
+  transition: stroke 140ms ease, stroke-width 140ms ease;
+}
+
+.react-flow__edge:hover .react-flow__edge-path,
+.react-flow__edge.selected .react-flow__edge-path {
+  stroke: #0a3a80 !important;
+  stroke-width: 2.5px !important;
+}
+
 
 

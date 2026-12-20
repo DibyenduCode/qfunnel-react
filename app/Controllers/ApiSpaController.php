@@ -314,20 +314,106 @@ class ApiSpaController
         }
 
         $tenantId = TenantContextService::getActiveTenantId();
+        $hasInsights = AuthorizationService::isPlatformAdmin() || UsageLimitService::hasFeature($tenantId, 'funnel_insights_analytics');
         $funnels = FunnelService::listFunnels($tenantId);
         $funnelList = isset($funnels['items']) ? $funnels['items'] : (isset($funnels['data']) ? $funnels['data'] : (is_array($funnels) ? $funnels : []));
         $selectedFunnelId = $request->query('funnel_id') ? (int)$request->query('funnel_id') : (!empty($funnelList) ? (int)$funnelList[0]['id'] : null);
 
+        $filters = [
+            'date_range' => (string)$request->query('date_range', 'all'),
+            'audience' => $hasInsights ? (string)$request->query('audience', 'all') : 'all',
+            'lead_status' => $hasInsights ? (string)$request->query('lead_status', '') : '',
+            'start_date' => $hasInsights ? (string)$request->query('start_date', '') : '',
+            'end_date' => $hasInsights ? (string)$request->query('end_date', '') : '',
+        ];
+
         $analyticsData = null;
         if ($selectedFunnelId) {
-            $analyticsData = AnalyticsService::getFunnelMetrics($tenantId, $selectedFunnelId);
+            $analyticsData = AnalyticsService::getFunnelMetrics($tenantId, $selectedFunnelId, $filters);
+            if (!empty($analyticsData) && !$hasInsights) {
+                $analyticsData['question_charts'] = [];
+                $analyticsData['option_distribution'] = [];
+                $analyticsData['form_field_charts'] = null;
+                $analyticsData['quote_distribution'] = [
+                    'enabled' => false,
+                    'count' => 0,
+                    'min' => 0,
+                    'max' => 0,
+                    'avg' => 0,
+                    'median' => 0,
+                    'total_value' => 0,
+                    'bins' => [],
+                ];
+                $analyticsData['destinations'] = [];
+                if (isset($analyticsData['summary']) && is_array($analyticsData['summary'])) {
+                    $analyticsData['summary']['top_preference'] = null;
+                }
+            }
         }
 
         return Response::success([
             'funnels' => $funnelList,
             'selected_funnel_id' => $selectedFunnelId,
+            'has_insights_feature' => $hasInsights,
             'analytics' => $analyticsData,
         ]);
+    }
+
+    public function exportAnalytics(Request $request): void
+    {
+        if (!AuthorizationService::canViewAnalytics() || !AuthorizationService::canExportSubmissions()) {
+            http_response_code(403);
+            header('Content-Type: application/json');
+            echo json_encode([
+                'success' => false,
+                'message' => 'Permission denied: Only workspace owners and admins can export analytics reports.',
+                'error_code' => 'FORBIDDEN'
+            ]);
+            exit;
+        }
+
+        $tenantId = TenantContextService::getActiveTenantId();
+        if (!AuthorizationService::isPlatformAdmin() && !UsageLimitService::hasFeature($tenantId, 'funnel_insights_analytics')) {
+            http_response_code(403);
+            header('Content-Type: application/json');
+            echo json_encode([
+                'success' => false,
+                'message' => 'Upgrade required: Funnel Statistical Insights & Preference Charts is not enabled on your current plan.',
+                'error_code' => 'FEATURE_LOCKED'
+            ]);
+            exit;
+        }
+        $funnelId = (int)$request->query('funnel_id', 0);
+        if ($funnelId <= 0) {
+            http_response_code(400);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'message' => 'Funnel ID is required.', 'error_code' => 'VALIDATION_FAILED']);
+            exit;
+        }
+
+        $filters = [
+            'date_range' => (string)$request->query('date_range', 'all'),
+            'audience' => (string)$request->query('audience', 'all'),
+            'lead_status' => (string)$request->query('lead_status', ''),
+            'start_date' => (string)$request->query('start_date', ''),
+            'end_date' => (string)$request->query('end_date', ''),
+        ];
+
+        $csv = AnalyticsService::exportFunnelInsightsCsv($tenantId, $funnelId, $filters);
+        if ($csv === '') {
+            http_response_code(404);
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'message' => 'Funnel not found.', 'error_code' => 'NOT_FOUND']);
+            exit;
+        }
+
+        $filename = 'funnel_' . $funnelId . '_insights_' . date('Y-m-d_His') . '.csv';
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Pragma: no-cache');
+        header('Expires: 0');
+        echo $csv;
+        exit;
     }
 
     // ==========================================
@@ -3211,14 +3297,6 @@ class ApiSpaController
         $plan = Database::fetchOne("SELECT * FROM plans WHERE id = ?", [$planId]);
         if (!$plan) {
             return Response::error("Plan not found.", "NOT_FOUND", null, 404);
-        }
-        if (!empty($plan['is_default_free'])) {
-            return Response::error(
-                "Cannot delete the active Default Lifetime-Free signup plan. Assign another plan first.",
-                "CANNOT_DELETE_DEFAULT_FREE",
-                null,
-                400
-            );
         }
 
         $name = trim((string)$request->input('name', ''));

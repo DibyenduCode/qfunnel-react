@@ -116,6 +116,7 @@ export interface PlanFeatures {
   back_navigation?: boolean;
   analytics?: boolean;
   step_dropoff_analytics?: boolean;
+  funnel_insights_analytics?: boolean;
   custom_tracking_pixels?: boolean;
   csv_export?: boolean;
   journey_inspector?: boolean;

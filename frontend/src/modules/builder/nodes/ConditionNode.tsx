@@ -35,7 +35,7 @@ export const ConditionNode = memo(({ data, selected }: NodeProps) => {
         type="target"
         position={Position.Left}
         id="input"
-        className="!w-3 !h-3 !bg-[#c2410c] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform !-left-1.5"
+        className="!bg-[#c2410c] !-left-1.5"
       />
 
       {/* Header */}
@@ -81,7 +81,7 @@ export const ConditionNode = memo(({ data, selected }: NodeProps) => {
               type="source"
               position={Position.Right}
               id="match"
-              className="!w-3 !h-3 !bg-emerald-600 !border-2 !border-white !rounded-full hover:!scale-125 transition-transform !-right-1.5"
+              className="!bg-emerald-600 !-right-1.5"
             />
           </div>
 
@@ -101,7 +101,7 @@ export const ConditionNode = memo(({ data, selected }: NodeProps) => {
               type="source"
               position={Position.Right}
               id="default"
-              className="!w-3 !h-3 !bg-slate-500 !border-2 !border-white !rounded-full hover:!scale-125 transition-transform !-right-1.5"
+              className="!bg-slate-500 !-right-1.5"
             />
           </div>
         </div>

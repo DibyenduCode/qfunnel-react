@@ -33,7 +33,7 @@ export const DestinationNode = memo(({ data, selected }: NodeProps) => {
         type="target"
         position={Position.Left}
         id="input"
-        className="!w-3 !h-3 !bg-[#2f7a45] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform"
+        className="!bg-[#2f7a45]"
       />
 
       {/* Header */}

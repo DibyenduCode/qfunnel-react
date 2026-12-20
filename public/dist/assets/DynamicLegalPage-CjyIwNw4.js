@@ -1,0 +1,76 @@
+import{e as x,r,j as e,L as u}from"./vendor-react-Bl_RVrR6.js";import{c as b,S as v}from"./index-B4BRTZHe.js";import{m as w,w as p,a5 as j,a as F}from"./vendor-icons-BmTmD_Ju.js";const o={privacy:{id:1,slug:"privacy",title:"Privacy Policy",meta_description:"Learn how FilterFunnel collects, stores, and safeguards your data and user assessment submissions.",updated_at:"2026-11-01",content:`<h2>1. Overview & Commitment</h2>
+<p>At FilterFunnel ("we", "our", or "us", accessible via filterfunnel.in), we prioritize the privacy and confidentiality of our customers, website visitors, and end-users who interact with interactive quizzes and calculators created through our software platform. This Privacy Policy details how we collect, store, isolate, and safeguard your data.</p>
+
+<h2>2. Information We Collect</h2>
+<h3>A. Workspace Customer Account Data</h3>
+<p>When you register for a FilterFunnel account, we collect your name, business email address, company name, workspace subdomains, and encrypted password credentials.</p>
+<h3>B. End-User Lead Submission Data</h3>
+<p>When visitors complete an interactive branching quiz, estimate calculator, or lead form hosted via our runner, we collect the responses, answers, calculated quotes, timestamps, and optional contact details provided by the visitor.</p>
+
+<h2>3. Multi-Tenant Data Isolation & Security</h2>
+<p>FilterFunnel is architected with strict multi-tenancy boundaries. Customer workspace data and lead submissions are strictly isolated by unique tenant identifiers. One workspace tenant cannot access, query, or view data belonging to another workspace.</p>
+<p><strong>Encryption Standards:</strong> All data transmitted between your visitors and FilterFunnel is protected via TLS 1.3 / 256-Bit SSL encryption. Sensitive authentication secrets and webhook tokens are hashed using industry-standard algorithms.</p>
+
+<h2>4. How We Use Information</h2>
+<ul>
+  <li>To operate, maintain, and render visual branching funnels and calculations.</li>
+  <li>To deliver lead notifications to your connected integrations (Zapier, Webhooks, WhatsApp).</li>
+  <li>To calculate conversion metrics, drop-off rates, and funnel analytics.</li>
+  <li>We do not sell, rent, or monetize your customer lead data to third parties or advertising networks.</li>
+</ul>
+
+<h2>5. GDPR & Data Subject Rights</h2>
+<p>Under GDPR, CCPA, and applicable global privacy laws, you and your visitors have the right to access, rectify, export, or permanently delete personal data. You can delete lead submissions or workspaces directly from the FilterFunnel dashboard or by emailing privacy@filterfunnel.in.</p>
+
+<h2>6. Contact Our Privacy Officer</h2>
+<p>If you have questions regarding this Privacy Policy or our security practices, contact us at:</p>
+<p>FilterFunnel Data Protection Officer<br>Email: privacy@filterfunnel.in<br>Domain: filterfunnel.in</p>`},terms:{id:2,slug:"terms",title:"Terms of Service",meta_description:"Review the terms and conditions governing the use of the FilterFunnel quiz funnels platform.",updated_at:"2026-11-01",content:`<h2>1. Acceptance of Terms</h2>
+<p>By registering for an account, accessing, or using FilterFunnel ("the Service", provided by FilterFunnel Technologies Pvt Ltd / FilterFunnel.in), you agree to be bound by these Terms of Service. If you are entering into this agreement on behalf of a company, organization, or other legal entity, you represent that you possess the authority to bind such entity to these terms.</p>
+
+<h2>2. Account Registration & Tenant Security</h2>
+<p>To use FilterFunnel, you must provide valid credentials during account creation. You are solely responsible for safeguarding the credentials associated with your workspace and all actions taken under your account. You must notify FilterFunnel immediately if you discover any unauthorized use or security compromise.</p>
+
+<h2>3. Acceptable Use Policy</h2>
+<p>You agree not to misuse the platform. Specifically, you agree that you will not use FilterFunnel to:</p>
+<ul>
+  <li>Collect personal credit card numbers, national identification numbers, or HIPAA-restricted patient health data directly into unsecured form input fields without approved compliance add-ons.</li>
+  <li>Conduct phishing campaigns, fraudulent deceptive sweepstakes, or distribute malicious code.</li>
+  <li>Exceed rate limits or attempt to reverse-engineer the underlying API infrastructure and tenant isolation models.</li>
+  <li>Send unsolicited commercial bulk emails (SPAM) via webhook triggers or calendar integrations.</li>
+</ul>
+
+<h2>4. Subscription Billing, Upgrades & Cancellations</h2>
+<p>Paid subscription plans (Starter, Growth, Agency Scale) are billed in advance on a recurring monthly or annual basis via Stripe, Cashfree, PayPal, or supported regional payment processors. Upgrades take effect immediately with prorated billing. Downgrades or cancellations take effect at the end of the current paid billing cycle.</p>
+
+<h2>5. Data Ownership & Customer Intellectual Property</h2>
+<p>You retain all ownership rights, title, and interest in and to all question structures, funnel configurations, branding assets, formulas, and submission data you create or collect using FilterFunnel. FilterFunnel retains all rights, title, and interest in the software platform, runtime engine, visual canvas components, and documentation.</p>
+
+<h2>6. Service Level Agreement & Availability</h2>
+<p>We strive to maintain a 99.9% uptime record for the public quiz runner runtime. Scheduled maintenance windows are communicated in advance via our operational status channels.</p>
+
+<h2>7. Limitation of Liability</h2>
+<p>To the maximum extent permitted by applicable law, in no event shall FilterFunnel, its affiliates, directors, or employees be liable for any indirect, incidental, special, consequential, or punitive damages arising out of or related to your use of the Service.</p>
+
+<h2>8. Governing Law & Contact</h2>
+<p>For questions regarding these Terms of Service, contact our legal team at legal@filterfunnel.in.</p>`},"cookie-policy":{id:3,slug:"cookie-policy",title:"Cookie Policy",meta_description:"Understand how FilterFunnel uses cookies, session identifiers, and tracking technologies.",updated_at:"2026-11-01",content:`<h2>1. What Are Cookies?</h2>
+<p>Cookies are small data files stored on your device (computer, tablet, or smartphone) when you visit websites or interact with web-based applications. They are widely used to ensure websites function properly, retain user state across multiple steps, and deliver customized user experiences.</p>
+
+<h2>2. The Cookies We Use & Why</h2>
+<ul>
+  <li><strong>Essential & Security Cookies:</strong> Strictly required to maintain secure administrator sessions, protect against Cross-Site Request Forgery (CSRF), and verify authenticated tenant boundaries. These cannot be disabled.</li>
+  <li><strong>Quiz Runner State Cookies:</strong> Stores session identifiers for active quiz respondents, allowing users to navigate between branching questions and retain partial quote calculation without losing their progress.</li>
+  <li><strong>Performance & Analytics Cookies:</strong> Helps us understand how visitors interact with the marketing homepage and funnels to optimize page speed and conversion paths.</li>
+</ul>
+
+<h2>3. Managing Cookie Preferences</h2>
+<p>You can configure your browser settings to reject or delete cookies. However, please note that disabling essential cookies may impact the proper functionality of the FilterFunnel quiz builder and authenticated dashboards.</p>`},"refund-policy":{id:4,slug:"refund-policy",title:"Refund & Cancellation Policy",meta_description:"Review our clear cancellation terms, subscription downgrade rules, and refund policy.",updated_at:"2026-11-01",content:`<h2>1. Subscription Billing & Auto-Renewal</h2>
+<p>FilterFunnel subscription plans are billed on a recurring monthly or annual cycle. You may cancel your subscription at any time directly from your Workspace Billing dashboard.</p>
+
+<h2>2. 14-Day Money Back Guarantee for Annual Plans</h2>
+<p>We provide a 14-day money-back guarantee for all newly purchased annual subscription plans. If you are not completely satisfied with FilterFunnel within 14 days of your initial annual upgrade, contact support for a full refund.</p>
+
+<h2>3. Monthly Subscriptions & Cancellations</h2>
+<p>Monthly subscriptions can be canceled at any time prior to the next renewal date. When canceled, your plan will remain active until the end of the paid billing period, and no further charges will occur. Partial month refunds are not issued.</p>
+
+<h2>4. How to Request a Refund</h2>
+<p>To submit a cancellation or refund inquiry, email billing@filterfunnel.in with your workspace name and account email. Our finance team processes eligible refund requests within 3 to 5 business days.</p>`}},_=({defaultSlug:m})=>{const{slug:h}=x(),d=m||h||"",a=d==="cookies"?"cookie-policy":d,[t,l]=r.useState(null),[f,c]=r.useState(!0),[y,n]=r.useState("");if(r.useEffect(()=>{if(!a){n("Document slug not specified"),c(!1);return}let s=!0;return c(!0),n(""),b.get(`/api/public/legal-pages/${a}`).then(i=>{s&&(i!=null&&i.page?l(i.page):o[a]?l(o[a]):n("Document not found"))}).catch(i=>{s&&(o[a]?l(o[a]):n(i.message||"Unable to load legal document."))}).finally(()=>{s&&c(!1)}),()=>{s=!1}},[a]),f)return e.jsxs("div",{className:"py-12 sm:py-16 px-4 sm:px-8 max-w-4xl mx-auto space-y-8 animate-pulse",children:[e.jsxs("div",{className:"space-y-3",children:[e.jsx("div",{className:"h-4 w-24 bg-gray-200 rounded"}),e.jsx("div",{className:"h-8 w-64 bg-gray-200 rounded-lg"}),e.jsx("div",{className:"h-4 w-48 bg-gray-100 rounded"})]}),e.jsxs("div",{className:"bg-white border border-[#e2e5e9] rounded-2xl p-6 sm:p-10 space-y-6",children:[e.jsx("div",{className:"h-6 w-1/3 bg-gray-200 rounded"}),e.jsxs("div",{className:"space-y-2",children:[e.jsx("div",{className:"h-4 w-full bg-gray-100 rounded"}),e.jsx("div",{className:"h-4 w-5/6 bg-gray-100 rounded"}),e.jsx("div",{className:"h-4 w-4/6 bg-gray-100 rounded"})]}),e.jsx("div",{className:"h-6 w-1/4 bg-gray-200 rounded"}),e.jsxs("div",{className:"space-y-2",children:[e.jsx("div",{className:"h-4 w-full bg-gray-100 rounded"}),e.jsx("div",{className:"h-4 w-3/4 bg-gray-100 rounded"})]})]})]});if(y||!t)return e.jsxs("div",{className:"py-16 px-4 sm:px-8 max-w-2xl mx-auto text-center space-y-6",children:[e.jsx("div",{className:"w-14 h-14 mx-auto rounded-2xl bg-[#fee2e2] text-[#991b1b] flex items-center justify-center",children:e.jsx(w,{className:"w-7 h-7"})}),e.jsxs("div",{className:"space-y-2",children:[e.jsx("h1",{className:"text-2xl font-bold text-[#131416]",children:"Document Not Found"}),e.jsx("p",{className:"text-xs sm:text-sm text-[#5d5f60]",children:"The requested legal policy or company document is currently unavailable or has not been published yet."})]}),e.jsx("div",{children:e.jsxs(u,{to:"/",className:"inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1d5fd6] text-white text-xs font-semibold hover:bg-[#154bb3] transition",children:[e.jsx(p,{className:"w-4 h-4"}),e.jsx("span",{children:"Return to Homepage"})]})})]});const g=/<[a-z][\s\S]*>/i.test(t.content);return e.jsxs("div",{className:"py-12 sm:py-16 px-4 sm:px-8 max-w-4xl mx-auto space-y-8",children:[e.jsx(v,{title:`${t.title} — FilterFunnel.in`,description:t.meta_description||`Official ${t.title} for FilterFunnel platform.`}),e.jsxs("div",{className:"space-y-3",children:[e.jsxs(u,{to:"/",className:"inline-flex items-center gap-1.5 text-xs text-[#5d5f60] hover:text-[#1d5fd6] transition",children:[e.jsx(p,{className:"w-3.5 h-3.5"}),e.jsx("span",{children:"Back to Home"})]}),e.jsxs("div",{className:"flex items-center gap-2",children:[e.jsx("span",{className:"p-1.5 rounded-lg bg-[#dcf1ff] text-[#1d5fd6]",children:e.jsx(j,{className:"w-5 h-5"})}),e.jsx("h1",{className:"text-2xl sm:text-3xl font-bold text-[#131416]",children:t.title})]}),e.jsxs("p",{className:"text-xs text-[#5d5f60] flex items-center gap-1.5",children:[e.jsx(F,{className:"w-3.5 h-3.5"}),e.jsxs("span",{children:["Last updated: ",t.updated_at?new Date(t.updated_at).toLocaleDateString(void 0,{year:"numeric",month:"long",day:"numeric"}):"Recently revised"]})]})]}),e.jsxs("div",{className:"bg-white border border-[#e2e5e9] rounded-2xl p-6 sm:p-10 space-y-6 text-xs sm:text-sm text-[#5d5f60] leading-relaxed shadow-xs",children:[g?e.jsx("div",{className:"legal-content prose prose-slate max-w-none space-y-5 text-xs sm:text-sm text-[#5d5f60] leading-relaxed [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-[#131416] [&_h2]:mt-6 [&_h2]:mb-2 [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-[#131416] [&_h3]:mt-4 [&_h3]:mb-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:space-y-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-3 [&_strong]:text-[#131416] [&_a]:text-[#1d5fd6] [&_a]:underline",dangerouslySetInnerHTML:{__html:t.content}}):e.jsx("div",{className:"whitespace-pre-line space-y-4",children:t.content}),e.jsxs("div",{className:"pt-6 border-t border-[#edf0f3] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#5d5f60]",children:[e.jsxs("div",{children:["Need legal or compliance clarifications? Contact our compliance officer at"," ",e.jsx("a",{href:"mailto:privacy@filterfunnel.in",className:"text-[#1d5fd6] underline font-medium",children:"privacy@filterfunnel.in"})]}),e.jsxs("div",{className:"text-[11px] font-mono text-[#8c9096]",children:["Document ID: #",t.id," • /",t.slug]})]})]})]})};export{_ as DynamicLegalPage};

@@ -1,0 +1,1 @@
+import{j as r}from"./vendor-react-Bl_RVrR6.js";import{DynamicLegalPage as t}from"./DynamicLegalPage-CjyIwNw4.js";import"./index-B4BRTZHe.js";import"./vendor-icons-BmTmD_Ju.js";const a=()=>r.jsx(t,{defaultSlug:"terms"});export{a as TermsPage};

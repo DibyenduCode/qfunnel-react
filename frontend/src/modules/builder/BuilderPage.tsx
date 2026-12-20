@@ -264,8 +264,8 @@ const BuilderInner: React.FC = () => {
         sourceHandle: e.source_handle || (e.source_option_id ? String(e.source_option_id) : 'output'),
         target: String(e.target_node_id),
         targetHandle: 'input',
-        animated: true,
-        style: { stroke: '#004cfd', strokeWidth: 1.5 },
+        animated: false,
+        style: { stroke: '#1d5fd6', strokeWidth: 2 },
       }));
 
       setNodes(rfNodes);
@@ -294,8 +294,8 @@ const BuilderInner: React.FC = () => {
         addEdge(
           {
             ...params,
-            animated: true,
-            style: { stroke: '#004cfd', strokeWidth: 1.5 },
+            animated: false,
+            style: { stroke: '#1d5fd6', strokeWidth: 2 },
           },
           eds
         )
@@ -559,8 +559,8 @@ const BuilderInner: React.FC = () => {
       sourceHandle: quickAdd.fromHandleId || undefined,
       target: newTargetId,
       targetHandle: 'input',
-      animated: true,
-      style: { stroke: '#1d5fd6', strokeWidth: 1.5 },
+      animated: false,
+      style: { stroke: '#1d5fd6', strokeWidth: 2 },
     };
 
     setEdges((eds) => addEdge(newEdge, eds));
@@ -1317,6 +1317,8 @@ const BuilderInner: React.FC = () => {
             onNodeClick={isReadOnly ? undefined : onNodeClick}
             onPaneClick={onPaneClick}
             nodeTypes={nodeTypes}
+            connectionRadius={36}
+            connectionLineStyle={{ stroke: '#1d5fd6', strokeWidth: 2 }}
             fitView
             fitViewOptions={{
               padding: 0.35,

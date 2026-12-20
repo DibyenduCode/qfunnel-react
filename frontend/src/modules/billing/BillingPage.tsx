@@ -113,6 +113,7 @@ const BillingPlanCard: React.FC<{
     { key: 'api_access', label: 'Developer REST API Keys' },
     { key: 'funnel_cloning', label: '1-Click Funnel Duplication' },
     { key: 'step_dropoff_analytics', label: 'Step Drop-Off Analytics' },
+    { key: 'funnel_insights_analytics', label: 'Statistical Insights & Preference Charts' },
     { key: 'custom_tracking_pixels', label: 'Meta & TikTok Ad Pixels' },
   ];
 
@@ -190,7 +191,7 @@ const BillingPlanCard: React.FC<{
           </div>
 
           {premiumHighlights.map(({ key, label }) => {
-            const hasIt = Boolean(feats[key]) || isPro;
+            const hasIt = feats[key] !== undefined ? Boolean(feats[key]) : (isPro || isLifetime);
             if (!hasIt) return null;
             return (
               <div key={key} className="flex items-center gap-2 text-[#131416]">

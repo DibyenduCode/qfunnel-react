@@ -30,7 +30,7 @@ export const ContentNode = memo(({ data, selected }: NodeProps) => {
         type="target"
         position={Position.Left}
         id="input"
-        className="!w-3 !h-3 !bg-[#1d5fd6] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform"
+        className="!bg-[#1d5fd6]"
       />
 
       {/* Header */}
@@ -126,7 +126,7 @@ export const ContentNode = memo(({ data, selected }: NodeProps) => {
           type="source"
           position={Position.Right}
           id="output"
-          className="!w-3 !h-3 !bg-[#1d5fd6] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform !-right-1.5"
+          className="!bg-[#1d5fd6] !-right-1.5"
         />
       </div>
     </div>

@@ -54,6 +54,12 @@ class UsageLimitService
                 'is_premium' => true,
                 'description' => 'Visual funnel drop-off metrics pinpointing exact question steps where visitors abandon.',
             ],
+            'funnel_insights_analytics' => [
+                'name' => 'Funnel Statistical Insights & Preference Charts',
+                'category' => 'Analytics & Optimization',
+                'is_premium' => true,
+                'description' => 'Audience preference charts (% of leads), slider histograms, form field breakdowns, quote brackets & CSV summary export.',
+            ],
             'custom_tracking_pixels' => [
                 'name' => 'Ad Tracking Pixels (Meta, Google, TikTok)',
                 'category' => 'Marketing & Attribution',

@@ -34,7 +34,7 @@ export const QuestionNode = memo(({ data, selected }: NodeProps) => {
         type="target"
         position={Position.Left}
         id="input"
-        className="!w-3 !h-3 !bg-[#1d5fd6] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform"
+        className="!bg-[#1d5fd6]"
       />
 
       {/* Header */}
@@ -108,7 +108,7 @@ export const QuestionNode = memo(({ data, selected }: NodeProps) => {
                 return (
                   <div
                     key={handleId}
-                    className="relative flex items-center justify-between text-xs font-medium text-[#131416] bg-[#f4f6f8] hover:bg-[#ebedee] px-2.5 py-1.5 rounded-[8px] border border-[#e8eaec] transition-colors"
+                    className="relative flex items-center justify-between text-xs font-medium text-[#131416] bg-[#f4f6f8] hover:bg-[#ebedee] pl-2.5 pr-4 py-1.5 rounded-[8px] border border-[#e8eaec] transition-colors"
                   >
                     <div className="flex items-center gap-1.5 truncate max-w-[220px]">
                       <span className="w-4 h-4 rounded-[4px] bg-white border border-[#e8eaec] text-[10px] font-medium text-[#5d5f60] flex items-center justify-center shrink-0">
@@ -129,7 +129,7 @@ export const QuestionNode = memo(({ data, selected }: NodeProps) => {
                       type="source"
                       position={Position.Right}
                       id={handleId}
-                      className="!w-3 !h-3 !bg-[#004cfd] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform !-right-1.5"
+                      className="!bg-[#004cfd] !-right-1.5"
                     />
                   </div>
                 );
@@ -150,7 +150,7 @@ export const QuestionNode = memo(({ data, selected }: NodeProps) => {
             type="source"
             position={Position.Right}
             id="output"
-            className="!w-3 !h-3 !bg-[#2f70bb] !border-2 !border-white !rounded-full hover:!scale-125 transition-transform !-right-1.5"
+            className="!bg-[#2f70bb] !-right-1.5"
           />
         </div>
       )}
